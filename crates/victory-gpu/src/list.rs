@@ -1938,6 +1938,21 @@ extern "system" fn execute_indirect(
         return;
     }
     INDIRECT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Each pipeline whose indirect calls drop, named once (507KAZ).
+    #[cfg(all(windows, feature = "diagnostics"))]
+    {
+        static NAMED: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+        let mut pipeline = 0usize;
+        with_state(this, |_, s| pipeline = s.pipeline_now());
+        let mut named = NAMED.lock().unwrap_or_else(|e| e.into_inner());
+        if !named.contains(&pipeline) {
+            named.push(pipeline);
+            tracing::info!(
+                "indirect call dropped (first for this pipeline): {}",
+                crate::pipeline::describe(pipeline as This)
+            );
+        }
+    }
     static SEEN: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.contains(&(signature as usize)) {

@@ -568,6 +568,11 @@ impl Drop for State {
 }
 
 impl State {
+    /// The title pipeline set now (for the log of dropped indirect calls).
+    pub(crate) fn pipeline_now(&self) -> usize {
+        self.pipeline
+    }
+
     /// The list's submission has run (submissions are waited for): the
     /// dynamic slots its tables were made in are given back, not kept
     /// until the title resets the list. A frame of the opening cutscene

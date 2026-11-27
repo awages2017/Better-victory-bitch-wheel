@@ -534,6 +534,22 @@ pub(crate) fn is_skipped(this: This) -> bool {
 
 /// Counts a draw or dispatch of `this` intentionally skipped or dropped
 /// for want of a host pipeline (diagnostics).
+/// The shaders of a title pipeline and why its host pipeline is missing, if
+/// it is, for a log line (507KAZ: which pipelines' indirect calls drop).
+#[cfg(all(windows, feature = "diagnostics"))]
+pub(crate) fn describe(this: This) -> String {
+    if this.is_null() {
+        return "no pipeline set".to_owned();
+    }
+    let p = pipeline(this);
+    let shaders: Vec<String> = p.shaders.iter().map(|s| format!("{} {}", s.stage, s.hash)).collect();
+    let why = skipped_shader(p)
+        .map(|hash| format!("skipped shader {hash}"))
+        .or_else(|| make::missing(&p.host))
+        .unwrap_or_else(|| "host pipeline made".to_owned());
+    format!("[{}]: {why}", shaders.join(", "))
+}
+
 #[cfg(all(windows, feature = "diagnostics"))]
 pub(crate) fn note_drop(this: This) {
     let why = if this.is_null() {
