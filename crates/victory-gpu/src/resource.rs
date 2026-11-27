@@ -1820,16 +1820,19 @@ pub(crate) fn room_lately() -> bool {
 }
 
 /// Whether a bake's pass may make the textures its bake picks although
-/// [`room`] says no: while the card's use is under its whole budget
-/// (`VICTORY_BAKE_ROOM=0`: not, as before; 507KAZ). A bake's textures are a
-/// few megabytes; held back, the bake reads what their slots held and what
-/// it bakes stays (faces of coloured static, or black but the eyes and
-/// mouth, with the card at its texture line on an RTX 4070).
+/// [`room`] says no: while the card's use is under the hard line
+/// ([`hard_percent`], 97% of its budget; `VICTORY_BAKE_ROOM=0`: not, as
+/// before; 507KAZ). A bake's textures are a few megabytes; held back, the
+/// bake reads what their slots held and what it bakes stays (faces of
+/// coloured static, or black but the eyes and mouth, with the card at its
+/// texture line on an RTX 4070). Up to the whole budget, the first run lost
+/// the device (0x887A0007) in a texture pass with 0.7 GB of the PC's memory
+/// free: the hard line keeps its margin.
 #[cfg(windows)]
 pub(crate) fn bake_room(memory: Option<[u64; 4]>) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let on = *ON.get_or_init(|| std::env::var_os("VICTORY_BAKE_ROOM").is_none_or(|v| v != "0"));
-    on && memory.is_some_and(|[budget, used, ..]| used < budget)
+    on && memory.is_some_and(|[budget, used, ..]| under_hard_line(budget, used, hard_percent().or(Some(97))))
 }
 
 #[cfg(windows)]
