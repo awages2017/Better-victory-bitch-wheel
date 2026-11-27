@@ -95,6 +95,28 @@ impl<'a> Lower<'a> {
         let Operand::Vector { reg: dst, .. } = *data else {
             return Err("a ray-tracing node test's result");
         };
+        if rays_miss() {
+            // No structures are built: every node test finds nothing (a box
+            // node no children, a leaf a triangle miss), so each ray ends at
+            // its root as a miss and the title's own miss and fallback passes
+            // light it (sky probe, screen-space reflections, probes), instead
+            // of a walk through memory no builder wrote (blocks of black,
+            // magenta and stale colour in the reflections and the light).
+            let guard = self.guard(b, i)?;
+            let v = inst.read(Reg::V(regs[0])).ok_or("an unread operand")?;
+            let pointer = self.i32_of(v)?;
+            let c = self.cur;
+            let (k4, k6) = (self.s.m.i32(4), self.s.m.i32(6));
+            let pair = self.s.m.bin(c, Bin::And, pointer, k6);
+            let is_box = self.s.m.cmp(c, pred::EQ, pair, k4);
+            let none = self.s.m.i32(bvh::NONE);
+            for (k, miss) in bvh::MISS.iter().enumerate() {
+                let miss = self.s.m.i32(miss.to_bits());
+                let r = self.s.m.select(c, is_box, none, miss);
+                self.write(inst, Reg::V(dst + k as u8), r, guard);
+            }
+            return Ok(());
+        }
         let site = (b, i);
         let nodes = self
             .x
@@ -596,4 +618,16 @@ impl<'a> Lower<'a> {
             self.as_int(f)
         })
     }
+}
+
+/// Whether every node test finds nothing (`VICTORY_RAYS_MISS`; unset: while
+/// the title's structure builder is off, `VICTORY_BVH_BUILDER` not `1`;
+/// `0`: never, the node walk as before; `1`: always). 507KAZ.
+fn rays_miss() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var("VICTORY_RAYS_MISS").ok().as_deref().map(str::trim) {
+        Some("0") => false,
+        Some("1") => true,
+        _ => std::env::var_os("VICTORY_BVH_BUILDER").is_none_or(|v| v != "1"),
+    })
 }
