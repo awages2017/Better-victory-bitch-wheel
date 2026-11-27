@@ -186,6 +186,21 @@ fn air() -> f32 {
     })
 }
 
+/// The least light around a point the estimate gives, as a neutral level
+/// (`VICTORY_AMBIENT_FLOOR=<level>`; unset or 0: none, as before; 507KAZ).
+/// The estimate is one bounce of what the visible surfaces send out: a room
+/// lit by a few lamps sends out little, so it stays near black where the
+/// title's traced light would have filled it. With a floor, every point gets
+/// at least this much (shaded in creases as the rest). It reaches the shader
+/// as a negative `constant`, which the estimate's path otherwise ignores.
+fn floor() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| {
+        let set = std::env::var("VICTORY_AMBIENT_FLOOR").unwrap_or_default();
+        set.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0)
+    })
+}
+
 /// The most a reflection may hold, as a multiple of the light around
 /// (`VICTORY_AMBIENT_REFLECT=<multiple>`; unset, `0` or `off`: the title's
 /// own). Like the rest of the stand-in it acts only while `VICTORY_AMBIENT`
@@ -515,6 +530,8 @@ void hold(uint3 at : SV_DispatchThreadID) {
             around += b.x * b.y * float3(points[at0].w, points[at0 + 1].w, points[at0 + 2].w);
         }
         around = lerp(around, cells[CELLS].rgb, 0.2);
+        // (the floor: `VICTORY_AMBIENT_FLOOR`, a negative constant)
+        around = max(around, float3(1.0, 0.98, 0.94) * max(-constant, 0.0));
     }
     float top = most * dot(around, LUMA);
     float3 c = unpack(light[at.xy]);
@@ -582,6 +599,9 @@ void raise(uint3 at : SV_DispatchThreadID) {
     found = all + 1.2 * float3(dot(sr.xyz, n), dot(sg.xyz, n), dot(sb.xyz, n)) / sum;
     found = clamp(found, 0.2 * all, 2.5 * all);
     found = lerp(found, cells[CELLS].rgb, 0.2) * level * open;
+    // The floor (`VICTORY_AMBIENT_FLOOR`, a negative constant): a lamp-lit room
+    // never goes black for want of a second bounce.
+    found = max(found, float3(1.0, 0.98, 0.94) * max(-constant, 0.0) * open);
     float3 was = unpack(light[p]);
     float left = dot(was, LUMA);
     // Magenta (green far below red and blue) is what the probes' memory held, not light.
@@ -906,7 +926,9 @@ pub(crate) fn after(
     list.keep(&pass.points);
     list.keep(&pass.stats);
     let [strength, radius] = shade();
-    let floats = [level, constant, strength, radius, 0.1, 0.45];
+    // (With the estimate, its floor goes as a negative constant: [`floor`].)
+    let slot = if constant > 0.0 { constant } else { -floor() };
+    let floats = [level, slot, strength, radius, 0.1, 0.45];
     let mut words = [0u32; 16];
     for (to, v) in words.iter_mut().zip(floats) {
         *to = v.to_bits();
