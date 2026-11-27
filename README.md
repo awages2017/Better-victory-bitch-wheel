@@ -1,3 +1,21 @@
+# 507KAZ Edition
+
+**This build is 507KAZ's edition of Vice-Tay**, tuned for an RTX 4070 (12 GB) with 16 GB of RAM. It runs at about 20 fps with lit rooms, textured faces and clean water. Everything below the line is Vice-Tay's own README, and all credit for the engine goes to its authors and the projects it builds on (see `docs/credits.md`).
+
+507KAZ's changes on top of Vice-Tay (each one switchable):
+
+- **Faces bake right:** bake textures get the card's memory up to the 97% line (`VICTORY_BAKE_ROOM`), no more faces of static or black faces.
+- **No card overflow:** textures stop at 97% of the card's real use (`VICTORY_CARD_HARD_PERCENT`), the fix for the slowdowns and crashes on a full 12 GB card.
+- **Lit rooms without ray tracing:** a floor of bounce light, a share of each room's own light (`VICTORY_AMBIENT_FLOOR`).
+- **Clean reflections:** rays miss cleanly while no ray-tracing structures are built (`VICTORY_RAYS_MISS`), no more garbage blocks and magenta.
+- **Water without dark blocks:** the two tiled water-light programs skipped on 32-lane cards (found by trustno1-coder/VIctory-NVIDIA).
+- **A smaller stats panel:** `VICTORY_PANEL_SIZE` (percent).
+- **The card's time per pipeline** (`VICTORY_PASS_TIMES=1`) and the names of dropped indirect calls, for finding what to fix next.
+
+Run it with `Start 507KAZ Edition.cmd` (options are listed at its top).
+
+---
+
 # Vice-Tay
 
 **Xbox Series compatibility on Windows, tuned on a GeForce RTX 4090.**

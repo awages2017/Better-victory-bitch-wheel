@@ -138,9 +138,20 @@ const fn glyph(c: u8) -> [u8; 7] {
     }
 }
 
-/// The box's size in pixels.
-const fn size(scale: u32) -> (u32, u32) {
-    (BASE_W * scale, BASE_H * scale)
+/// The box's size in pixels: the scale's, times [`percent`].
+fn size(scale: u32) -> (u32, u32) {
+    let p = percent();
+    ((BASE_W * scale * p / 100).max(1), (BASE_H * scale * p / 100).max(1))
+}
+
+/// The box's size as a share of its drawn size, in percent
+/// (`VICTORY_PANEL_SIZE`, 30 to 100; 100 unset; 507KAZ). Below 100 each
+/// pixel is the mean of the drawn ones it covers, so the text stays legible.
+fn percent() -> u32 {
+    static P: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *P.get_or_init(|| {
+        std::env::var("VICTORY_PANEL_SIZE").ok().and_then(|v| v.trim().parse::<u32>().ok()).map_or(100, |p| p.clamp(30, 100))
+    })
 }
 
 /// Integer scale for the swap-chain height: 1x up to 1440p, 2x at 4K.
@@ -262,6 +273,9 @@ impl Canvas {
     /// Packs the logical canvas scaled by `scale` into swap-chain bytes.
     fn pack(&self, scale: u32, format: DXGI_FORMAT, pitch: usize) -> Vec<u8> {
         let bytes = bpp(format).unwrap_or(4);
+        if percent() < 100 {
+            return self.pack_smaller(scale, format, pitch, bytes);
+        }
         let s = scale as usize;
         let out_h = self.h * s;
         let mut out = vec![0u8; pitch * out_h];
@@ -277,6 +291,40 @@ impl Canvas {
             }
             for i in 1..s {
                 out.copy_within(top..top + pitch, top + i * pitch);
+            }
+        }
+        out
+    }
+
+    /// [`Canvas::pack`] at [`size`] below the drawn size: each output pixel
+    /// is the mean of the canvas pixels its area covers (at least one).
+    fn pack_smaller(&self, scale: u32, format: DXGI_FORMAT, pitch: usize, bytes: usize) -> Vec<u8> {
+        let (ow, oh) = size(scale);
+        let (ow, oh) = (ow as usize, oh as usize);
+        let mut out = vec![0u8; pitch * oh];
+        let mut enc = [0u8; 8];
+        let span = |o: usize, outs: usize, ins: usize| {
+            let a = o * ins / outs;
+            let b = ((o + 1) * ins / outs).max(a + 1).min(ins);
+            (a, b)
+        };
+        for oy in 0..oh {
+            let (y0, y1) = span(oy, oh, self.h);
+            for ox in 0..ow {
+                let (x0, x1) = span(ox, ow, self.w);
+                let mut sum = [0u32; 3];
+                for y in y0..y1 {
+                    for p in &self.rgb[y * self.w + x0..y * self.w + x1] {
+                        for c in 0..3 {
+                            sum[c] += u32::from(p[c]);
+                        }
+                    }
+                }
+                let n = ((y1 - y0) * (x1 - x0)) as u32;
+                let mean = sum.map(|v| (v / n.max(1)) as u8);
+                encode(format, mean, &mut enc[..bytes]);
+                let at = oy * pitch + ox * bytes;
+                out[at..at + bytes].copy_from_slice(&enc[..bytes]);
             }
         }
         out
