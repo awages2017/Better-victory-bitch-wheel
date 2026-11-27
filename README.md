@@ -10,9 +10,11 @@
 - **Clean reflections:** rays miss cleanly while no ray-tracing structures are built (`VICTORY_RAYS_MISS`), no more garbage blocks and magenta.
 - **Water without dark blocks:** the two tiled water-light programs skipped on 32-lane cards (found by trustno1-coder/VIctory-NVIDIA).
 - **A smaller stats panel:** `VICTORY_PANEL_SIZE` (percent).
+- **PS4 controllers:** DualShock 4 pads (USB and Bluetooth) play exactly like a DualSense (`VICTORY_DUALSHOCK4=0` turns them off).
+- **Keyboard and mouse like GTA on PC** (`VICTORY_KBM_GTA=1`, from Belobug's build): F2 or `` ` `` locks the mouse for looking and hides the cursor, Esc or P frees it; left/right click are the triggers (throttle and brake in vehicles); W A S D move.
 - **The card's time per pipeline** (`VICTORY_PASS_TIMES=1`) and the names of dropped indirect calls, for finding what to fix next.
 
-Run it with `Start 507KAZ Edition.cmd` (options are listed at its top).
+To play: build from source (`cargo build --profile diag -p victory`), put the full path of your own dump's `game_scarlett_master.exe` in a `game-path.txt` next to `Start 507KAZ Edition.cmd`, and start that (its options are listed at its top: `nopad`, `walk`, `dlss`, `window` and more). No game files are included or provided.
 
 ---
 

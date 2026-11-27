@@ -1,0 +1,112 @@
+@echo off
+rem 507KAZ Edition: Vice-Tay (TaynanGT/Vice-Tay 791648b) with 507KAZ's fixes, built here from source, for this PC:
+rem RTX 4070 12 GB, i9-13900KF, 16 GB RAM. Put the full path of your game_scarlett_master.exe in game-path.txt
+rem next to this file (one line), or set GAME_EXE before starting it.
+rem Its own launcher (scripts\play.ps1) with:
+rem   -Console series-s   the lighter console profile its measurements use
+rem   -Machine 4070       its RTX 4070 preset (worker counts, card budgets for shader buffers)
+rem   plus the RAM settings of its 16 GB preset (docs\laptop-16gb.md):
+rem     VICTORY_DSTORAGE_IO=direct     game files read past Windows' file cache (gigabytes of RAM)
+rem     VICTORY_WORKING_SET_MB         a ceiling on the game's own RAM: total RAM - 11.6 GB, at least 3 GB
+rem     VICTORY_INPLACE=2              title buffers used in place, not copied
+rem     VICTORY_WINDOW_KB=64 + TAILS   copies of game memory cut to what is read
+rem     (not its VICTORY_LEVELS_ON_DEMAND=1: on a full card the levels without memory read as zeros, black
+rem      patches on clothes; Vice-Tay's default and its 4070 preset leave it off)
+rem   and VICTORY_OUTPUT=1920x1080: the game is told this screen's size, not 4K.
+rem   Workers for this 24-core CPU, not the preset's 8-core one: 8 pipeline workers (its own default
+rem   with limited RAM; the preset's 3 left 880 pipelines waiting and the picture frozen on the
+rem   first run), and the 4090 preset's 12/8/6 list, memory and landing threads.
+rem Options: Start 507KAZ Edition.cmd safe   (its -Safe: without the newest, faster ways)
+rem          Start 507KAZ Edition.cmd dlss   (NVIDIA DLSS quality instead of the game's own upscaler)
+rem          Start 507KAZ Edition.cmd window (a window instead of full screen)
+rem          Start 507KAZ Edition.cmd brighter (bounce light floor 1.0 of the room's average light, not 0.6)
+rem          Start 507KAZ Edition.cmd shade    (corner and crease darkening back on; off by default since it
+rem                                       blacked out floors and ceilings: VICTORY_AMBIENT_SHADE)
+rem          Start 507KAZ Edition.cmd fast     (the 4070 preset's 2.5 GB of card memory held for game buffers
+rem                                       ahead of textures again: maybe faster, textures can go missing)
+rem          Start 507KAZ Edition.cmd rt     (the game's own ray-traced light: lit interiors, about a third slower)
+rem          Start 507KAZ Edition.cmd more     (the game may keep 6 GB of its memory in RAM instead of ~4.5: its texture
+rem                                       streaming pages less; a test for low-detail faces, RAM runs fuller)
+rem          Start 507KAZ Edition.cmd record (frame recorder ready: double-click 'Record frame now.cmd' to save the frame on
+rem                                     screen, about 5 GB in %~dp0captures, for replaying it without the game;
+rem                                     title buffers are copied, not used in place, so the replay can make them again)
+rem          Start 507KAZ Edition.cmd bigwin  (copies of game memory on Vice-Tay's 4 MB grid: more RAM; tried for the water squares, no change)
+rem          Start 507KAZ Edition.cmd waterlight (runs the water's tiled light again: green water with dark blocks, ~15 ms slower)
+rem          Start 507KAZ Edition.cmd times  (logs the card's time per game program every 5 s: VICTORY_PASS_TIMES=1;
+rem                                     for finding what costs the most, a little slower while on)
+rem          Start 507KAZ Edition.cmd walk   (rays walk the never-built structures as before, instead of missing;
+rem                                     also leaves the light probes' ray activation out, as before)
+rem With rays missing, the light probes' rays are activated (VICTORY_ACTIVATE_RAYS=1): they end in the
+rem game's fallback light, not the probes' stale memory (blocks on the water, magenta patches).
+rem Textures may use 95% of the card (VICTORY_TEXTURE_ROOM_PERCENT; 90 left ~2,300 waiting at low
+rem detail); the 97% line keeps the card from going over.
+rem (Tried and dropped: card room for screen buffers 2 GB instead of 3: the card filled to its line and
+rem face bakes and walls went black or to static.)
+rem Rays miss (VICTORY_RAYS_MISS, 507KAZ, added to Vice-Tay's code; on while ray tracing is off): every ray
+rem ends as a miss, so the game's own fallbacks light it (sky, screen-space reflections, probes) instead of
+rem garbage memory: the black blocks, magenta and rainbow patches in reflections.
+rem Brightness: with ray tracing off the game's bounced light is black; Vice-Tay puts an estimate of
+rem it there (VICTORY_AMBIENT; its launcher uses 0.8: dark). This one uses 1.6 and a floor:
+rem VICTORY_AMBIENT_FLOOR (507KAZ, added to Vice-Tay's code): every point gets at least this share of the
+rem room's average light (its windows and lamps), so floors, ceilings and lamp-lit rooms are not black.
+rem Textures get the card first (VICTORY_CARD_RESERVE_BUDGETS=0): with the preset's reservation the card
+rem had no room for them (rooms without textures, faces black but the eyes and mouth).
+rem VICTORY_AMBIENT_AIR=1.5: the air indoors scatters at most 1.5x the light around it (off, the sky's
+rem light stays in it: the orange/brown haze in rooms). VICTORY_BAKE_TEXTURES_MS=20000: skin bakes wait
+rem up to 20 s for their textures (1.5 s: faces black except the eyes and mouth; cgbj's fix).
+rem Stats panel at 55% of its size (VICTORY_PANEL_SIZE, added by 507KAZ; F3 hides it).
+rem Water (from trustno1-coder/VIctory-NVIDIA 35c1560, GPL-3.0): the water's two tiled light programs
+rem (water_shading:CS_TransmissionVolumetrics_Tiled 5dc3b25986622949, _Tiled_LocalLights 6f225b641c5b0708)
+rem translate for 32-lane cards only in the wave-wide form, which leaves whole tiles of water dark; they are
+rem skipped (VICTORY_SKIP_PIPELINES): no blocks, darker bluer water, ~15 ms of the card a frame saved.
+rem Also skipped (from VIctory-NVIDIA 672442b): the decal heap's defragmentation, vfx_triangleClip:CS_DefragHeap_ComputeRelocations
+rem 02384a60fda6f2d0 (11.85 ms of the card a frame on 32-lane cards; frame 51 -> 45 ms there), and the heat-haze pass
+rem scattering_transmittance_system:CS_IndirectApplyDiffusionInScattering_HeatHaze 731a39171b568298 (smeared blocks).
+rem VICTORY_EARLY_DEPTH=1 (VIctory-NVIDIA 41b4a05; in Vice-Tay, off by default): pixel programs keep the console's
+rem early depth test, so glass behind a character no longer writes its depth over theirs.
+rem The first start translates the game's shaders before it launches: that takes a while.
+setlocal
+cd /d "%~dp0"
+if not defined GAME_EXE if exist game-path.txt set /p GAME_EXE=<game-path.txt
+if not exist "%GAME_EXE%" (echo Put the full path of game_scarlett_master.exe in game-path.txt next to this file. & pause & exit /b 1)
+set "AMB=1.6"
+set "FLOOR=0.6"
+set "RESERVE=0"
+set "SHADE=0,0.6"
+set "DS4=1"
+set "MISS="
+set "ACTIVATE=1"
+set "RESOLVE=0"
+set "WSMB="
+set "TIMES=0"
+set "RECORD="
+set "INPLACE=2"
+set "O_BATCH="
+set "OUTRES=1920x1080"
+set "O_SKIP= VICTORY_SKIP_PIPELINES='5dc3b25986622949,6f225b641c5b0708,02384a60fda6f2d0,731a39171b568298'; VICTORY_EARLY_DEPTH='1';"
+set "WINKB=64"
+set "WINTAILS=1"
+for %%a in (%*) do (
+  if /i "%%a"=="safe" set "O_SAFE= -Safe"
+  if /i "%%a"=="dlss" set "O_DLSS= -Dlss quality"
+  if /i "%%a"=="window" set "O_WIN= -Windowed"
+  if /i "%%a"=="brighter" set "FLOOR=1.0"
+  if /i "%%a"=="shade" set "SHADE=1,0.6"
+  if /i "%%a"=="fast" set "RESERVE=1"
+  if /i "%%a"=="rt" set "O_RT= -RayTracing"
+  if /i "%%a"=="more" set "WSMB=6144"
+  if /i "%%a"=="times" set "TIMES=1"
+  if /i "%%a"=="waterlight" set "O_SKIP= VICTORY_SKIP_PIPELINES='02384a60fda6f2d0,731a39171b568298'; VICTORY_EARLY_DEPTH='1';"
+  if /i "%%a"=="bigwin" set "WINKB=4096" & set "WINTAILS=0"
+  if /i "%%a"=="record" set "RECORD=%~dp0captures" & set "INPLACE=0"
+  if /i "%%a"=="walk" set "MISS=0" & set "ACTIVATE=0"
+  if /i "%%a"=="nopad" set "DS4=0"
+)
+set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%"
+if not exist logs mkdir logs
+for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%t"
+echo Starting 507KAZ Edition; log: "%~dp0logs\run-%STAMP%.log"
+start "memory sampler" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\memsample.ps1" -Out "%~dp0logs\run-%STAMP%.csv"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = [string][math]::Max(3072, [int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) - 11624); if ('%WSMB%' -ne '') { $ws = '%WSMB%' }; & { & '%~dp0scripts\play.ps1' -Exe '%GAME_EXE%' -Console series-s -Machine 4070 %EXTRA% -More @{ VICTORY_LOG='info'; VICTORY_AMBIENT='%AMB%'; VICTORY_AMBIENT_FLOOR='%FLOOR%'; VICTORY_AMBIENT_SHADE='%SHADE%'; VICTORY_RAYS_MISS='%MISS%'; VICTORY_ACTIVATE_RAYS='%ACTIVATE%'; VICTORY_RT_RESOLVE='%RESOLVE%'; VICTORY_PASS_TIMES='%TIMES%';%O_BATCH%%O_SKIP% VICTORY_RECORD='%RECORD%'; VICTORY_TEXTURE_ROOM_PERCENT='95'; VICTORY_CARD_RESERVE_BUDGETS='%RESERVE%'; VICTORY_AMBIENT_AIR='1.5'; VICTORY_BAKE_TEXTURES_MS='20000'; VICTORY_PIPELINE_WORKERS='8'; VICTORY_THIN_THREADS='12'; VICTORY_UNDER_THREADS='8'; VICTORY_LAND_THREADS='6'; VICTORY_DSTORAGE_IO='direct'; VICTORY_WORKING_SET_MB=$ws; VICTORY_INPLACE='%INPLACE%'; VICTORY_WINDOW_KB='%WINKB%'; VICTORY_WINDOW_TAILS='%WINTAILS%'; VICTORY_LEVELS_ON_DEMAND='0'; VICTORY_OUTPUT='%OUTRES%'; VICTORY_PANEL_SIZE='55'; VICTORY_KBM_GTA='1'; VICTORY_DUALSHOCK4='%DS4%' } } 2>&1 | ForEach-Object { \"$_\" } | Tee-Object -FilePath '%~dp0logs\run-%STAMP%.log'; exit $LASTEXITCODE"
+echo Exited with code %ERRORLEVEL%. Log: "%~dp0logs\run-%STAMP%.log"
+pause

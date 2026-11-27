@@ -76,3 +76,7 @@
 *.swp
 Thumbs.db
 .DS_Store
+
+/game-path.txt
+/logs/
+/captures/
