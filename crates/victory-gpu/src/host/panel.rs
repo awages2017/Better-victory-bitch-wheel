@@ -138,8 +138,24 @@ const fn glyph(c: u8) -> [u8; 7] {
     }
 }
 
+/// The compact bar's drawn size: two lines of text (507KAZ).
+const COMPACT_W: u32 = 432;
+const COMPACT_H: u32 = 44;
+
+/// A small bar of the main numbers instead of the whole panel
+/// (`VICTORY_PANEL_COMPACT=1`; 507KAZ): frame rate, frame time, the 1% low,
+/// the card's load, its memory and the game's RAM. Drawn at full size, so
+/// [`percent`] does not apply to it.
+fn compact() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_PANEL_COMPACT").is_ok_and(|v| v.trim() == "1"))
+}
+
 /// The box's size in pixels: the scale's, times [`percent`].
 fn size(scale: u32) -> (u32, u32) {
+    if compact() {
+        return (COMPACT_W * scale, COMPACT_H * scale);
+    }
     let p = percent();
     ((BASE_W * scale * p / 100).max(1), (BASE_H * scale * p / 100).max(1))
 }
@@ -273,7 +289,7 @@ impl Canvas {
     /// Packs the logical canvas scaled by `scale` into swap-chain bytes.
     fn pack(&self, scale: u32, format: DXGI_FORMAT, pitch: usize) -> Vec<u8> {
         let bytes = bpp(format).unwrap_or(4);
-        if percent() < 100 {
+        if percent() < 100 && !compact() {
             return self.pack_smaller(scale, format, pitch, bytes);
         }
         let s = scale as usize;
@@ -724,6 +740,25 @@ fn paint_hud(s: &Snapshot, framegen: bool) -> Canvas {
     c
 }
 
+/// The compact bar ([`compact`]): two lines, colored like the panel.
+fn paint_compact(s: &Snapshot, framegen: bool) -> Canvas {
+    let mut c = Canvas::new(COMPACT_W, COMPACT_H, BG);
+    c.rect(0, 0, COMPACT_W, 2, BORDER);
+    c.rect(0, COMPACT_H - 2, COMPACT_W, 2, BORDER);
+    c.rect(0, 0, 2, COMPACT_H, BORDER);
+    c.rect(COMPACT_W - 2, 0, 2, COMPACT_H, BORDER);
+    let fps = s.frame_rates.filter(|_| framegen).map_or(s.fps, |(rendered, _)| f64::from(rendered));
+    let pace = if fps >= 30.0 { PINK } else if fps >= 15.0 { AMBER } else { RED };
+    let x = c.text(8, 6, 2, pace, &format!("{fps:.1} FPS"));
+    let x = c.text(x + 16, 6, 2, WHITE, &format!("{:.1} MS", s.frame_ms));
+    c.text(x + 16, 6, 2, MUTED, &format!("1% LOW {:.0}", s.low1_fps));
+    let vram_color = if s.vram_budget_gb > 0.0 && s.vram_used_gb >= 0.92 * s.vram_budget_gb { PINK } else { BLUE };
+    let x = c.text(8, 25, 2, BLUE, &format!("GPU {}%", s.gpu_pct));
+    let x = c.text(x + 16, 25, 2, vram_color, &format!("VRAM {:.1}/{:.1}", s.vram_used_gb, s.vram_budget_gb));
+    c.text(x + 16, 25, 2, LILAC, &format!("RAM {:.1} GB", s.proc_ram_gb));
+    c
+}
+
 /// The buffers of a box that size and format.
 struct Buffers {
     format: DXGI_FORMAT,
@@ -776,7 +811,8 @@ impl Buffers {
 
     fn write(&mut self, snap: &Snapshot, completed: u64, framegen: bool) -> Option<usize> {
         let slot = free_upload(&self.upload_fences, self.turn, completed)?;
-        let picture = paint_hud(snap, framegen).pack(self.scale, self.format, self.pitch as usize);
+        let canvas = if compact() { paint_compact(snap, framegen) } else { paint_hud(snap, framegen) };
+        let picture = canvas.pack(self.scale, self.format, self.pitch as usize);
         self.turn = slot;
         // SAFETY: the mapping holds the picture and its previous GPU read has finished.
         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[slot].1, picture.len()) };
@@ -1198,6 +1234,18 @@ mod tests {
             encode(DXGI_FORMAT_R10G10B10A2_UNORM, BG, &mut corner);
             assert_eq!(&packed[0..4], &corner);
         }
+
+        // The compact bar: its size, the frame rate's color, every number on it.
+        let bar = paint_compact(&snap, false);
+        assert_eq!((bar.w, bar.h), (COMPACT_W as usize, COMPACT_H as usize));
+        // 32 fps (pink), the card's numbers (blue), RAM (lilac).
+        assert!(bar.rgb.contains(&PINK) && bar.rgb.contains(&BLUE) && bar.rgb.contains(&LILAC));
+        // Its text ends inside the bar even with wide numbers.
+        snap.fps = 144.0;
+        snap.frame_ms = 999.9;
+        let wide = paint_compact(&snap, false);
+        let last_column = |c: &Canvas| (2..c.h - 2).all(|y| c.rgb[y * c.w + c.w - 3] == BG);
+        assert!(last_column(&wide));
     }
 
     #[test]

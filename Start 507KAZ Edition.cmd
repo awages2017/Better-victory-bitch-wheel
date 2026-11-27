@@ -64,7 +64,7 @@ rem 02384a60fda6f2d0 (11.85 ms of the card a frame on 32-lane cards; frame 51 ->
 rem scattering_transmittance_system:CS_IndirectApplyDiffusionInScattering_HeatHaze 731a39171b568298 (smeared blocks).
 rem VICTORY_EARLY_DEPTH=1 (VIctory-NVIDIA 41b4a05; in Vice-Tay, off by default): pixel programs keep the console's
 rem early depth test, so glass behind a character no longer writes its depth over theirs.
-rem Options: nopad (PlayStation pads off), times (per-shader card times: SLOWS the game a lot, for measuring only).
+rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
 setlocal
 cd /d "%~dp0"
@@ -75,6 +75,7 @@ set "FLOOR=0.6"
 set "RESERVE=0"
 set "SHADE=0,0.6"
 set "DS4=1"
+set "COMPACT=1"
 set "MISS="
 set "ACTIVATE=1"
 set "RESOLVE=0"
@@ -102,12 +103,13 @@ for %%a in (%*) do (
   if /i "%%a"=="record" set "RECORD=%~dp0captures" & set "INPLACE=0"
   if /i "%%a"=="walk" set "MISS=0" & set "ACTIVATE=0"
   if /i "%%a"=="nopad" set "DS4=0"
+  if /i "%%a"=="bigpanel" set "COMPACT=0"
 )
 set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%"
 if not exist logs mkdir logs
 for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%t"
 echo Starting 507KAZ Edition; log: "%~dp0logs\run-%STAMP%.log"
 start "memory sampler" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\memsample.ps1" -Out "%~dp0logs\run-%STAMP%.csv"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = [string][math]::Max(3072, [int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) - 11624); if ('%WSMB%' -ne '') { $ws = '%WSMB%' }; & { & '%~dp0scripts\play.ps1' -Exe '%GAME_EXE%' -Console series-s -Machine 4070 %EXTRA% -More @{ VICTORY_LOG='info'; VICTORY_AMBIENT='%AMB%'; VICTORY_AMBIENT_FLOOR='%FLOOR%'; VICTORY_AMBIENT_SHADE='%SHADE%'; VICTORY_RAYS_MISS='%MISS%'; VICTORY_ACTIVATE_RAYS='%ACTIVATE%'; VICTORY_RT_RESOLVE='%RESOLVE%'; VICTORY_PASS_TIMES='%TIMES%';%O_BATCH%%O_SKIP% VICTORY_RECORD='%RECORD%'; VICTORY_TEXTURE_ROOM_PERCENT='95'; VICTORY_CARD_RESERVE_BUDGETS='%RESERVE%'; VICTORY_AMBIENT_AIR='1.5'; VICTORY_BAKE_TEXTURES_MS='20000'; VICTORY_PIPELINE_WORKERS='8'; VICTORY_THIN_THREADS='12'; VICTORY_UNDER_THREADS='8'; VICTORY_LAND_THREADS='6'; VICTORY_DSTORAGE_IO='direct'; VICTORY_WORKING_SET_MB=$ws; VICTORY_INPLACE='%INPLACE%'; VICTORY_WINDOW_KB='%WINKB%'; VICTORY_WINDOW_TAILS='%WINTAILS%'; VICTORY_LEVELS_ON_DEMAND='0'; VICTORY_OUTPUT='%OUTRES%'; VICTORY_PANEL_SIZE='55'; VICTORY_KBM_GTA='1'; VICTORY_DUALSHOCK4='%DS4%' } } 2>&1 | ForEach-Object { \"$_\" } | Tee-Object -FilePath '%~dp0logs\run-%STAMP%.log'; exit $LASTEXITCODE"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = [string][math]::Max(3072, [int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) - 11624); if ('%WSMB%' -ne '') { $ws = '%WSMB%' }; & { & '%~dp0scripts\play.ps1' -Exe '%GAME_EXE%' -Console series-s -Machine 4070 %EXTRA% -More @{ VICTORY_LOG='info'; VICTORY_AMBIENT='%AMB%'; VICTORY_AMBIENT_FLOOR='%FLOOR%'; VICTORY_AMBIENT_SHADE='%SHADE%'; VICTORY_RAYS_MISS='%MISS%'; VICTORY_ACTIVATE_RAYS='%ACTIVATE%'; VICTORY_RT_RESOLVE='%RESOLVE%'; VICTORY_PASS_TIMES='%TIMES%';%O_BATCH%%O_SKIP% VICTORY_RECORD='%RECORD%'; VICTORY_TEXTURE_ROOM_PERCENT='95'; VICTORY_CARD_RESERVE_BUDGETS='%RESERVE%'; VICTORY_AMBIENT_AIR='1.5'; VICTORY_BAKE_TEXTURES_MS='20000'; VICTORY_PIPELINE_WORKERS='8'; VICTORY_THIN_THREADS='12'; VICTORY_UNDER_THREADS='8'; VICTORY_LAND_THREADS='6'; VICTORY_DSTORAGE_IO='direct'; VICTORY_WORKING_SET_MB=$ws; VICTORY_INPLACE='%INPLACE%'; VICTORY_WINDOW_KB='%WINKB%'; VICTORY_WINDOW_TAILS='%WINTAILS%'; VICTORY_LEVELS_ON_DEMAND='0'; VICTORY_OUTPUT='%OUTRES%'; VICTORY_PANEL_SIZE='55'; VICTORY_PANEL_COMPACT='%COMPACT%'; VICTORY_KBM_GTA='1'; VICTORY_DUALSHOCK4='%DS4%' } } 2>&1 | ForEach-Object { \"$_\" } | Tee-Object -FilePath '%~dp0logs\run-%STAMP%.log'; exit $LASTEXITCODE"
 echo Exited with code %ERRORLEVEL%. Log: "%~dp0logs\run-%STAMP%.log"
 pause

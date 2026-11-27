@@ -4398,7 +4398,6 @@ pub(crate) mod awake;
 mod title_stock;
 mod card_steps;
 pub(crate) mod indirects;
-#[cfg(feature = "diagnostics")]
 mod panel;
 mod place;
 pub(crate) mod rec;
@@ -9972,7 +9971,6 @@ struct Presenter {
     composer: Option<crate::compose::Composer>,
     game_ui: Option<crate::compose::UiFrames>,
     ui_slot: usize,
-    #[cfg(feature = "diagnostics")]
     panel: panel::Panel,
 }
 
@@ -10045,7 +10043,6 @@ impl Meter {
     }
 
     /// Whether the next frame counted makes the frame-rate line.
-    #[cfg(feature = "diagnostics")]
     fn line_due(&self) -> bool {
         self.since.elapsed() >= std::time::Duration::from_secs(1)
     }
@@ -10669,7 +10666,6 @@ impl Host {
             } else {
                 crate::popwatch::take(&self.device, list, texture)
             };
-            #[cfg(feature = "diagnostics")]
             let panel_copy = {
                 let target = match game_ui.as_ref() {
                     Some(ui) => panel::Target::GameUi(ui),
@@ -10707,7 +10703,6 @@ impl Host {
                 }
                 None => (0, self.execute(&[copy])),
             };
-            #[cfg(feature = "diagnostics")]
             p.panel.submitted(panel_copy.as_ref(), fence);
             #[cfg(feature = "diagnostics")]
             if let Some(taken) = watched {
@@ -10723,10 +10718,7 @@ impl Host {
             crate::replay::record::present(texture, state);
             let mut showing = crate::timeline::span("the host's Present");
             let status = if p.framegen {
-                #[cfg(feature = "diagnostics")]
                 let ui = panel_copy.as_ref().and_then(|panel| panel.ui.as_ref());
-                #[cfg(not(feature = "diagnostics"))]
-                let ui = None;
                 let registered = game_ui.is_some() || crate::framegen::set_ui(ui);
                 if !registered && !crate::framegen::set_ui(None) {
                     // The proxy still owns an older UI. Finish this list
@@ -10749,7 +10741,6 @@ impl Host {
                 p.swap_chain.Present(0, DXGI_PRESENT(0))
             };
             showing.next("the frame meter");
-            #[cfg(feature = "diagnostics")]
             if status == windows::Win32::Foundation::S_OK {
                 p.panel.frame(p.meter.line_due());
             }
@@ -10829,7 +10820,6 @@ impl Host {
                 composer: None,
                 game_ui: None,
                 ui_slot: 0,
-                #[cfg(feature = "diagnostics")]
                 panel: panel::Panel::new(),
             })
         }
