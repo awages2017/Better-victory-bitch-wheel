@@ -1,6 +1,21 @@
 # 507KAZ Edition
 
-**This build is 507KAZ's edition of Vice-Tay**, tuned for an RTX 4070 (12 GB) with 16 GB of RAM. It runs at about 20 fps with lit rooms, textured faces and clean water. Everything below the line is Vice-Tay's own README, and all credit for the engine goes to its authors and the projects it builds on (see `docs/credits.md`).
+**This build is 507KAZ's edition of Vice-Tay**, tuned for an RTX 4070 (12 GB) with 16 GB of RAM. It runs at about 20 fps (25–30 in cutscenes) with lit rooms, textured faces and clean water. Everything below the line is Vice-Tay's own README, and all credit for the engine goes to its authors and the projects it builds on (see `docs/credits.md`).
+
+## Playability: 85%
+
+Tested on an RTX 4070 (12 GB), i9-13900KF and 16 GB of RAM, Windows 11, in a 30-minute playthrough (November 27, 2026):
+
+| | Status | Progress |
+|---|---|---|
+| Stability | No crashes in 30 minutes of play | 100% |
+| Gameplay | Every function works: on foot, driving, boats, missions, shootouts, cutscenes | 100% |
+| Controls | DualSense and DualShock 4 pads, keyboard and mouse | 100% |
+| Rendering | Textures render right; no ray tracing (rooms lit by a stand-in) | 90% |
+| Performance | About 20 fps in the open world once loaded in, 25–30 fps in cutscenes | 65% |
+| **Overall** | **Playable start to finish** | **85%** |
+
+Next: raising the frame rate (the emulator's copying to and from the card takes most of each frame, not the game's drawing) and real ray tracing.
 
 507KAZ's changes on top of Vice-Tay (each one switchable):
 
