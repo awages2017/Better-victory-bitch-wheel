@@ -1,3 +1,24 @@
+# Better-victory (fork): RTX 30-series frame generation + Linux / CachyOS
+
+A fork of [mazenelnahal11/betterVIctory-Nvidia](https://github.com/mazenelnahal11/betterVIctory-Nvidia)
+(GPL-3.0; everything below the line is upstream's README) that adds:
+
+- **Frame generation on RTX 20/30 cards.** With [DLSS Unlocked](https://github.com/ShyVortex/dlss-unlocked)
+  (OptiScaler + `dlssg_sm86`) beside `victory.exe`, VIctory's own Streamline DLSS-G calls run on Ampere/Turing.
+  Without it, frame generation **falls back automatically** to the built-in GPU optical-flow generator
+  instead of silently staying off (`VICTORY_FG_BACKEND=auto|dlssg|mfg|off`).
+- **Linux / CachyOS through Steam + Proton.** `scripts/linux/victory-linux.sh` (check, build, install,
+  unlock, game, steam, run, warm), Wine detection, and no Streamline signature check under Wine
+  (`VICTORY_SL_VERIFY`). **[docs/linux.md](docs/linux.md)** has the steps.
+- **victory.exe built on Linux** with cargo-xwin (`victory-linux.sh build`, or the *Linux* GitHub Actions artifact).
+
+As upstream: **no game files, no NVIDIA/AMD/Intel binaries** are in this repository. You need your own
+legally obtained dump. DLSS Unlocked is downloaded from its own releases by the script and pinned by SHA-256.
+
+The plan and status are in [PLAN.md](PLAN.md).
+
+---
+
 # betterVIctory-Nvidia
 
 An enhanced fork of [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) (built on [foxhound](https://github.com/readmet3xt-lab/foxhound) and [Marvisak/VIctory](https://github.com/Marvisak/VIctory)) focused on **higher FPS on 8 GB VRAM / 16 GB RAM NVIDIA laptops**, **3x / 4x / 6x Multi-Frame Generation on RTX 40 cards**, **NVIDIA Reflex Low Latency + Boost**, **lit interiors**, **pre-warmed shaders**, and **native GTA PC mouse & keyboard controls out of the box**.

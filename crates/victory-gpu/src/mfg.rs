@@ -40,15 +40,36 @@ pub(crate) fn env_multiplier() -> u32 {
     })
 }
 
+/// Multiplier given by [`start_as_fallback`] (`0` = none).
+static FALLBACK: AtomicU32 = AtomicU32::new(0);
+
+/// Multiplier at startup: `VICTORY_MFG_X`, or the fallback for DLSS-G.
+fn start_multiplier() -> u32 {
+    match env_multiplier() {
+        0 => FALLBACK.load(Ordering::Relaxed),
+        n => n,
+    }
+}
+
+/// Turns this generator on in place of DLSS Frame Generation (not available
+/// on this GPU): `times` frames shown per rendered one (`0`: ready, off until
+/// the F1 menu asks). Call before the swap chain is made.
+pub(crate) fn start_as_fallback(times: u32) {
+    FALLBACK.store(times.clamp(2, 6), Ordering::Relaxed);
+    if times == 0 {
+        MFG_WANTED.store(0, Ordering::Relaxed);
+    }
+}
+
 /// Whether GPU Multi-Frame Generation was enabled at startup (so F1 can switch it live).
 pub(crate) fn live() -> bool {
-    env_multiplier() >= 2
+    start_multiplier() >= 2
 }
 
 /// Current target multiplier (`0` = off, `2..=6` = active).
 pub(crate) fn wanted() -> u32 {
     match MFG_WANTED.load(Ordering::Relaxed) {
-        u32::MAX => env_multiplier(),
+        u32::MAX => start_multiplier(),
         n => n,
     }
 }

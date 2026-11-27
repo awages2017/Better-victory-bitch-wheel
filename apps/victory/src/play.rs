@@ -222,6 +222,14 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
             set("VICTORY_TEXTURE_ROOM_PERCENT", if framegen { "80" } else { "86" });
         }
     }
+    // Frame generation asked for without DLSS (off, or no NVIDIA files): our own GPU
+    // optical-flow generator does it, on any card (it needs no Streamline). With DLSS,
+    // a card without DLSS-G (RTX 20/30 without an unlocker) falls back to it at run time
+    // (`VICTORY_FG_BACKEND=auto`).
+    if framegen && framegen_x.is_none() {
+        framegen_x = Some(times);
+        set("VICTORY_MFG_X", &times.to_string());
+    }
     set("VICTORY_FRAME_INTERVAL_US", &(1_000_000.0 / f64::from(fps)).round().to_string());
     for (k, v) in menu.iter().filter(|(k, _)| !k.starts_with("VICTORY_MENU_")) {
         if v.is_empty() {
@@ -459,6 +467,16 @@ mod tests {
     }
 
     #[test]
+    fn without_nvidias_files_frame_generation_is_ours() {
+        let mut o = options();
+        o.framegen = Some(2);
+        let (s, _) = settings(&o, &[], None);
+        let get = |k: &str| s.get(k).map(String::as_str);
+        assert_eq!((get("VICTORY_DLSS"), get("VICTORY_FRAMEGEN")), (None, None));
+        assert_eq!((get("VICTORY_MFG_X"), get("VICTORY_MENU_FRAMEGEN")), (Some("2"), Some("2")));
+    }
+
+    #[test]
     fn what_the_menu_saved_goes_over_the_options() {
         let menu = parse_menu(
             "# Saved by the F1 menu\r\nVICTORY_MENU_FRAMEGEN=6\r\nVICTORY_MENU_CONSOLE=series-s\r\n\
@@ -487,8 +505,9 @@ mod tests {
         let (s, _) = settings(&o, &[], Some(Path::new("x")));
         let get = |k: &str| s.get(k).map(String::as_str);
         assert_eq!((get("VICTORY_RENDER_1080P"), get("VICTORY_NATIVE_1440P")), (Some("1"), None));
-        // no DLSS, so no frame generation either
+        // no DLSS, so no DLSS frame generation: ours does the 4x
         assert_eq!((get("VICTORY_DLSS"), get("VICTORY_FRAMEGEN")), (None, None));
+        assert_eq!((get("VICTORY_MFG_X"), get("VICTORY_MENU_FRAMEGEN")), (Some("4"), Some("4")));
         assert_eq!(get("VICTORY_FRAME_INTERVAL_US"), Some("33333"));
         assert_eq!((get("VICTORY_AMBIENT"), get("VICTORY_NEW")), (Some("0"), Some("2")));
     }

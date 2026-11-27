@@ -124,9 +124,11 @@ fn fps_line() -> Option<String> {
     if fps <= 0.0 {
         return None;
     }
-    Some(match crate::streamline::shown_per_frame().max(crate::mfg::shown_per_frame()) {
+    let (dlssg, mfg) = (crate::streamline::shown_per_frame(), crate::mfg::shown_per_frame());
+    Some(match dlssg.max(mfg) {
         1 => format!("FPS: {fps:.1}"),
-        per => format!("FPS: {fps:.1}  FG: {:.1}", fps * f64::from(per)),
+        // Which generator shows them: NVIDIA's DLSS-G (native, or unlocked on RTX 20/30) or ours.
+        per => format!("FPS: {fps:.1}  FG: {:.1} ({})", fps * f64::from(per), if dlssg >= mfg { "DLSS-G" } else { "GPU MFG" }),
     })
 }
 

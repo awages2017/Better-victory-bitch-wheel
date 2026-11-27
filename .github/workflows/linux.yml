@@ -1,0 +1,54 @@
+name: Linux (cross-build victory.exe)
+
+# Builds victory.exe on Linux with cargo-xwin, the same way
+# `scripts/linux/victory-linux.sh build` does on CachyOS, and uploads it as an
+# artifact so it can be downloaded instead of built.
+
+on:
+  pull_request:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: LLVM tools (clang-cl, lld-link, llvm-ml for blake3's MASM)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 llvm-18
+          mkdir -p "$RUNNER_TEMP/tools"
+          printf '#!/bin/sh\nexec /usr/bin/llvm-ml-18 -m64 "$@"\n' > "$RUNNER_TEMP/tools/ml64.exe"
+          chmod +x "$RUNNER_TEMP/tools/ml64.exe"
+          for t in clang-cl lld-link llvm-lib llvm-rc; do
+            [ -e "/usr/bin/$t" ] || sudo ln -s "/usr/bin/$t-18" "/usr/bin/$t"
+          done
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - run: cargo install --locked cargo-xwin
+      - name: Tests that run on Linux (asset policy, platform-independent crates)
+        run: cargo test --locked -p xtask -p victory-core
+      - name: Build victory.exe
+        env:
+          XWIN_ACCEPT_LICENSE: "1"
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo xwin build --release --locked -p victory --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-exe
+          path: target/x86_64-pc-windows-msvc/release/victory.exe
+          if-no-files-found: error

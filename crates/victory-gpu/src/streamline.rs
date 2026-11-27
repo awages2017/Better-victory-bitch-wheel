@@ -18,6 +18,15 @@
 //!   of submissions (`VICTORY_THIN=1` or `VICTORY_ASYNC_SUBMIT=1`).
 //! - `VICTORY_STREAMLINE_DIR`: the folder of `sl.interposer.dll`, its plugins
 //!   and NGX's DLLs (default [`DEFAULT_DIR`]).
+//! - `VICTORY_FG_BACKEND` (`auto`, `dlssg`, `mfg`, `off`): who generates the
+//!   frames when frame generation is asked for. `auto` (default): DLSS Frame
+//!   Generation when Streamline reports it (RTX 40/50, or RTX 20/30 with an
+//!   unlocker such as DLSS Unlocked / OptiScaler loaded), otherwise our own
+//!   GPU optical-flow generator (`crate::mfg`). `dlssg`: DLSS-G or nothing.
+//!   `mfg`: always ours (DLSS Super Resolution and Reflex stay on).
+//! - `VICTORY_SL_VERIFY` (`0`/`1`): check NVIDIA's signature on
+//!   `sl.interposer.dll`. On by default, off by default under Wine / Proton,
+//!   where `WinVerifyTrust` usually cannot build the certificate chain.
 //!
 //! Anything missing (the folder, a signature, a feature on this GPU, the
 //! device hand-over) leaves the title's own upscaling and our plain present
@@ -56,11 +65,41 @@ const ENGINE_VERSION: &CStr = c"VIctory 0.1";
 const VIEWPORT_DLSS: u32 = 1;
 const VIEWPORT_FG: u32 = 0;
 
+/// Who generates the frames when frame generation is asked for (`VICTORY_FG_BACKEND`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FgBackend {
+    /// DLSS Frame Generation when this GPU (or an unlocker) supports it, else ours.
+    Auto,
+    /// DLSS Frame Generation only.
+    Dlssg,
+    /// Our GPU optical-flow generator only.
+    Mfg,
+    /// No frame generation at all.
+    Off,
+}
+
+impl FgBackend {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Some(Self::Auto),
+            "dlssg" | "dlss-g" | "dlss" | "nvidia" => Some(Self::Dlssg),
+            "mfg" | "gpu" | "optical-flow" | "of" => Some(Self::Mfg),
+            "off" | "0" | "none" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
 /// What the user asked for, read from the environment once.
 #[derive(Clone, Debug)]
 pub struct Asked {
     pub dlss: bool,
     pub framegen: bool,
+    /// `VICTORY_FG_BACKEND`.
+    pub backend: FgBackend,
+    /// Frame generation was asked for (`VICTORY_FRAMEGEN=1`), before
+    /// [`FgBackend::Mfg`] / [`FgBackend::Off`] took it away from Streamline.
+    pub framegen_wanted: bool,
     pub mode: Mode,
     pub preset: u32,
     pub dir: PathBuf,
@@ -90,13 +129,19 @@ impl Asked {
         let var = |name: &str| std::env::var(name).ok();
         let on = |name: &str| var(name).is_some_and(|v| v.trim() == "1");
         let dlss = on("VICTORY_DLSS");
-        let framegen = on("VICTORY_FRAMEGEN");
-        let mfg = crate::mfg::env_multiplier() >= 2;
+        let backend = match var("VICTORY_FG_BACKEND") {
+            Some(name) => FgBackend::from_name(&name)
+                .ok_or_else(|| format!("VICTORY_FG_BACKEND={name}: not one of auto, dlssg, mfg, off"))?,
+            None => FgBackend::Auto,
+        };
+        let framegen_wanted = on("VICTORY_FRAMEGEN");
+        let framegen = framegen_wanted && matches!(backend, FgBackend::Auto | FgBackend::Dlssg);
+        let mfg = crate::mfg::env_multiplier() >= 2 || (framegen_wanted && backend == FgBackend::Mfg);
         let reflex = match var("VICTORY_REFLEX").as_deref().map(str::trim) {
             Some(v) if v.eq_ignore_ascii_case("off") || v == "0" => abi::REFLEX_OFF,
             Some(v) if v.eq_ignore_ascii_case("on") || v == "1" => abi::REFLEX_LOW_LATENCY,
             Some(v) if v.eq_ignore_ascii_case("boost") || v == "2" => abi::REFLEX_LOW_LATENCY_WITH_BOOST,
-            _ if dlss || framegen || mfg => abi::REFLEX_LOW_LATENCY_WITH_BOOST,
+            _ if dlss || framegen_wanted || mfg => abi::REFLEX_LOW_LATENCY_WITH_BOOST,
             _ => abi::REFLEX_OFF,
         };
         let mode = match var("VICTORY_DLSS_MODE") {
@@ -115,6 +160,8 @@ impl Asked {
         Ok(Asked {
             dlss,
             framegen,
+            backend,
+            framegen_wanted,
             mode,
             preset,
             dir: var("VICTORY_STREAMLINE_DIR").map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from),
@@ -318,19 +365,48 @@ static CHECKING: AtomicBool = AtomicBool::new(false);
 /// title's imports are bound. Fails soft: what is not there is logged and
 /// left off.
 pub fn init(asked: &Asked) -> Available {
-    if !asked.any() {
-        return Available::default();
-    }
-    match load_and_init(asked, true) {
-        Ok(available) => available,
-        Err(why) => {
-            tracing::warn!(
-                folder = %asked.dir.display(),
-                "Streamline: {why}; DLSS and frame generation stay off, the title's own upscaling and our present run"
-            );
-            Available::default()
+    let available = if !asked.any() {
+        Available::default()
+    } else {
+        match load_and_init(asked, true) {
+            Ok(available) => available,
+            Err(why) => {
+                tracing::warn!(
+                    folder = %asked.dir.display(),
+                    "Streamline: {why}; DLSS and frame generation stay off, the title's own upscaling and our present run"
+                );
+                Available::default()
+            }
         }
+    };
+    fallback_to_mfg(asked, available);
+    available
+}
+
+/// Frame generation was asked for but DLSS-G is not there (an RTX 20/30 card
+/// without an unlocker, no Streamline files, `VICTORY_FG_BACKEND=mfg`): our
+/// own GPU optical-flow generator takes it, at the same multiplier, instead
+/// of the title running with none.
+fn fallback_to_mfg(asked: &Asked, available: Available) {
+    if !asked.framegen_wanted || available.framegen || crate::mfg::env_multiplier() >= 2 {
+        return;
     }
+    let why = match asked.backend {
+        FgBackend::Off | FgBackend::Dlssg => {
+            if asked.backend == FgBackend::Dlssg {
+                tracing::warn!("DLSS Frame Generation is not available and VICTORY_FG_BACKEND=dlssg: frame generation stays off");
+            }
+            return;
+        }
+        FgBackend::Mfg => "VICTORY_FG_BACKEND=mfg",
+        FgBackend::Auto => "DLSS Frame Generation is not available on this GPU / setup",
+    };
+    let times = framegen_times();
+    crate::mfg::start_as_fallback(times);
+    tracing::info!(
+        times,
+        "{why}: using GPU Optical-Flow Multi-Frame Generation instead (install DLSS Unlocked for DLSS-G on RTX 20/30)"
+    );
 }
 
 fn load_and_init(asked: &Asked, require_line: bool) -> Result<Available, String> {
@@ -338,7 +414,15 @@ fn load_and_init(asked: &Asked, require_line: bool) -> Result<Available, String>
     if !path.is_file() {
         return Err(format!("no {INTERPOSER} in that folder (VICTORY_STREAMLINE_DIR)"));
     }
-    verify_signature(&path)?;
+    if verify_wanted() {
+        verify_signature(&path)?;
+    } else {
+        tracing::warn!(
+            library = %path.display(),
+            wine = victory_core::wine::version().unwrap_or("no"),
+            "Streamline: NVIDIA's signature is not checked (VICTORY_SL_VERIFY=0, or Wine / Proton)"
+        );
+    }
     let sl = load(&path)?;
     let sl = SL.get_or_init(|| sl);
     let dir_wide: Vec<u16> = wide(&asked.dir);
@@ -500,6 +584,16 @@ fn default_adapter() -> Option<(String, windows::Win32::Foundation::LUID)> {
         let desc = adapter.GetDesc1().ok()?;
         let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
         Some((String::from_utf16_lossy(&desc.Description[..len]), desc.AdapterLuid))
+    }
+}
+
+/// Whether to check NVIDIA's signature on `sl.interposer.dll`:
+/// `VICTORY_SL_VERIFY=0/1`, otherwise yes on Windows and no under Wine.
+fn verify_wanted() -> bool {
+    match std::env::var("VICTORY_SL_VERIFY").ok().as_deref().map(str::trim) {
+        Some("0") => false,
+        Some("1") => true,
+        _ => !victory_core::wine::active(),
     }
 }
 
@@ -2058,5 +2152,21 @@ pub(crate) fn line(frames: f64) {
                 "DLSS Frame Generation, colour without the interface, last ten lines: {copies} copies in front of the title's interface composite, {tagged} presents tagged with one, {missing} presents with frame generation on had none; {composites} interface composite draws into a presented texture ({again} after a copy in their list), {others} draws of other pipelines into one"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod backend_tests {
+    use super::FgBackend;
+
+    #[test]
+    fn backend_names() {
+        assert_eq!(FgBackend::from_name(""), Some(FgBackend::Auto));
+        assert_eq!(FgBackend::from_name(" Auto "), Some(FgBackend::Auto));
+        assert_eq!(FgBackend::from_name("dlss-g"), Some(FgBackend::Dlssg));
+        assert_eq!(FgBackend::from_name("DLSSG"), Some(FgBackend::Dlssg));
+        assert_eq!(FgBackend::from_name("mfg"), Some(FgBackend::Mfg));
+        assert_eq!(FgBackend::from_name("off"), Some(FgBackend::Off));
+        assert_eq!(FgBackend::from_name("fsr4"), None);
     }
 }

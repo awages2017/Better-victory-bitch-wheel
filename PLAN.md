@@ -10,6 +10,26 @@ an **RTX 30-series** card and working frame generation.
 
 ---
 
+## Status (target machine: RTX 3060 12 GB, 24 GB DDR4, i5-11400F, CachyOS, Steam)
+
+| Item | State |
+|---|---|
+| Upstream history merged | done |
+| `victory.exe` cross-built on Linux (cargo-xwin + llvm-ml for blake3's MASM) | **done, builds** |
+| Linux CI job + `victory-exe` artifact (`.github/workflows/linux.yml`) | done (first run pending) |
+| Wine detection (`victory_core::wine`), `VICTORY_SL_VERIFY` (off under Wine) | done |
+| `VICTORY_FG_BACKEND=auto\|dlssg\|mfg\|off`, auto fallback DLSS-G → GPU MFG | done |
+| Double-click / `victory play`: FG without DLSS goes to GPU MFG | done (+ tests) |
+| FPS line says `DLSS-G` or `GPU MFG` | done |
+| `scripts/linux/victory-linux.sh` (check/build/install/unlock/game/steam/run/warm) | done; `unlock` tested with a mock zip only (no GitHub API access from the build sandbox) |
+| `docs/linux.md` | done |
+| **Running it on real hardware under Proton** | **not done: needs your machine** (M3–M5 below) |
+| Precompiled DXIL shaders, `OpenExistingHeapFromAddress1` probe, placeholder self-test | todo (do once M3 shows which are needed) |
+| MV/depth-guided GPU MFG (tier B) | todo |
+
+Plan changes since the first draft: no FSR3 integration of our own (DLSS Unlocked routes DLSS-G → FSR3
+already); no OptiScaler.ini preset of our own (DLSS Unlocked's shipped ini already turns on the MFG unlocker).
+
 ## 0. What upstream actually is (findings)
 
 | Fact | Where | Consequence for us |
@@ -68,9 +88,8 @@ our own FSR3 integration (the old tier C). DLSS Unlocked already routes DLSS-G t
 6. **Code: MFG multiplier on Ampere.** `VICTORY_FRAMEGEN_X=3/4` now goes to DLSS-G (`numFramesToGenerate`)
    instead of the optical-flow MFG. Stop forcing 3x+ to the in-house MFG when the unlocker is present
    (`play-gta6-framegen.ps1:62`, `play.rs:217`).
-7. **OptiScaler.ini preset** shipped in this repo (our own text config, fine to commit):
-   `[DLSSG] MfgUnlock=true`, `MfgUnlocker=auto` (dlssg_sm86 on 30-series). FG backend = native DLSS-G,
-   FSR3 as fallback. Upscaler left to VIctory's own DLSS SR call.
+7. ~~OptiScaler.ini preset~~: not needed. DLSS Unlocked's own ini already has the MFG unlocker on
+   (`[DLSSG] MfgUnlock`, `MfgUnlocker` auto → dlssg_sm86 on RTX 30). `unlock` keeps a changed ini on upgrade.
 8. **Proton launch env** (from DLSS Unlocked's README, needed for `dlssg_sm86`):
    `WINEDLLOVERRIDES="dxgi=n,b" PROTON_ENABLE_NVAPI=1 PROTON_NVIDIA_NVCUDA=1`.
 9. **F1/F3 labels**: show "DLSS-G (unlocked)" vs "GPU MFG" so it's clear which backend is running.
@@ -184,8 +203,8 @@ VRAM varies a lot across the line, so ship per-card defaults (`play.sh check` pi
   OptiScaler's own `OptiScaler.log`,
   the MFG fallback line, `OpenExistingHeapFromAddress1` result, placeholder self-test result.
 
-## 7. Open questions for you
-1. Which exact 30-series card and how much RAM? Sets the default profile (section 4).
-2. Steam (non-Steam game + proton-cachyos) or `umu-run`/Lutris/Heroic?
-3. OK with downloading DLSS Unlocked's prebuilt DLLs (closed-source, pinned by hash) at setup? Or only the built-in MFG?
-4. Build `victory.exe` on CachyOS (cargo-xwin), or download it from GitHub Actions?
+## 7. Answers
+1. RTX 3060 12 GB, 24 GB DDR4, i5-11400F → Series X 1440p, DLSS Quality, FG 2x, zram on.
+2. Steam (non-Steam game + proton-cachyos); `run` via umu-run also available.
+3. DLSS Unlocked: yes (pinned by SHA-256, DLSS-NR forwarder and REPatch skipped).
+4. Both: `victory-linux.sh build`, or the Actions artifact.
