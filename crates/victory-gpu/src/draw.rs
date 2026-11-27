@@ -2943,7 +2943,12 @@ impl State {
             // had its colour only in the launches that entered the world
             // under the line. `VICTORY_REUPLOAD_WHEN_FULL=0`: refused, as
             // before.
-            if !room {
+            // Nor in a bake's pass while the card is under its whole budget
+            // (`crate::resource::bake_room`): a texture a bake picks that is
+            // held back here is read by the bake as whatever its slot held,
+            // and what it bakes stays: faces of coloured static, or black but
+            // the eyes and mouth, with the card at its line (RTX 4070).
+            if !room && !(baking && crate::resource::bake_room(memory)) {
                 let has_its_texture = reupload_when_full()
                     && heap.handle(index).is_some_and(|handle| host.texture_slot_made_from(index, handle));
                 if !has_its_texture {

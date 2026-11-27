@@ -1816,6 +1816,24 @@ pub(crate) fn targets_room_kept() -> u64 {
 /// asked of many textures a frame ([`room`] asks the system each time).
 #[cfg(windows)]
 pub(crate) fn room_lately() -> bool {
+    room_lately_inner()
+}
+
+/// Whether a bake's pass may make the textures its bake picks although
+/// [`room`] says no: while the card's use is under its whole budget
+/// (`VICTORY_BAKE_ROOM=0`: not, as before; 507KAZ). A bake's textures are a
+/// few megabytes; held back, the bake reads what their slots held and what
+/// it bakes stays (faces of coloured static, or black but the eyes and
+/// mouth, with the card at its texture line on an RTX 4070).
+#[cfg(windows)]
+pub(crate) fn bake_room(memory: Option<[u64; 4]>) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| std::env::var_os("VICTORY_BAKE_ROOM").is_none_or(|v| v != "0"));
+    on && memory.is_some_and(|[budget, used, ..]| used < budget)
+}
+
+#[cfg(windows)]
+fn room_lately_inner() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     // The tenth of a second of the last asking, counted from 1, and its
     // answer in the lowest bit.
