@@ -135,6 +135,85 @@ pub(crate) fn cursor_locked() -> bool {
     CURSOR_LOCKED.load(Ordering::Relaxed)
 }
 
+/// Scroll-wheel movement over the title's window since the last poll
+/// (`WM_MOUSEWHEEL`, 120 a notch, up positive), for the weapon wheel.
+#[cfg(windows)]
+static WHEEL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Notes scroll-wheel movement over the title's window (`lifecycle`).
+#[cfg(windows)]
+pub(crate) fn note_wheel(delta: i16) {
+    if gta_kbm() {
+        WHEEL.fetch_add(i32::from(delta), Ordering::Relaxed);
+    }
+}
+
+/// A weapon was picked with a left click in the open weapon wheel: the
+/// stand-in pad lets go of LB (Tab) until Tab is released, which is how the
+/// game takes the highlighted weapon.
+#[cfg(windows)]
+static WHEEL_PICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the mouse locks into the game window by itself (`VICTORY_KBM_GTA=1`;
+/// `VICTORY_MOUSE_AUTOLOCK=0` leaves it to F2 / `` ` ``).
+#[cfg(windows)]
+fn auto_lock() -> bool {
+    static AUTO: LazyLock<bool> = LazyLock::new(|| {
+        std::env::var("VICTORY_MOUSE_AUTOLOCK").map_or(true, |v| parse_env_flag(&v))
+    });
+    *AUTO
+}
+
+/// The weapon wheel while Tab is held: the mouse points at a slot (the right
+/// stick held that way), each scroll notch moves one slot round, and a left
+/// click picks the slot pointed at.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct WheelPick {
+    open: bool,
+    /// Where the mouse has pushed the pointer, in pixels (up positive).
+    push: (f32, f32),
+    /// The slot pointed at, as an angle (radians, 0 right, counterclockwise).
+    angle: Option<f32>,
+    /// Scroll movement short of a notch.
+    scroll: i32,
+    picked: bool,
+}
+
+#[cfg(any(windows, test))]
+impl WheelPick {
+    const SLOT: f32 = std::f32::consts::FRAC_PI_4;
+    /// Mouse travel that points at a slot.
+    const REACH: f32 = 60.0;
+
+    /// The right stick for this poll's mouse movement and scrolling.
+    fn step(&mut self, dx: i32, dy: i32, wheel: i32) -> (f32, f32) {
+        if !self.picked {
+            self.push.0 += dx as f32;
+            self.push.1 -= dy as f32;
+            let len = self.push.0.hypot(self.push.1);
+            if len > 2.0 * Self::REACH {
+                let scale = 2.0 * Self::REACH / len;
+                self.push = (self.push.0 * scale, self.push.1 * scale);
+            }
+            if len > Self::REACH {
+                self.angle = Some(self.push.1.atan2(self.push.0));
+            }
+            self.scroll += wheel;
+            let notches = self.scroll / 120;
+            self.scroll %= 120;
+            if notches != 0 {
+                let from = self.angle.unwrap_or(std::f32::consts::FRAC_PI_2);
+                // Scrolling down goes clockwise, up counterclockwise.
+                let to = (from / Self::SLOT).round() * Self::SLOT + notches as f32 * Self::SLOT;
+                self.angle = Some(to);
+                self.push = (to.cos() * 1.5 * Self::REACH, to.sin() * 1.5 * Self::REACH);
+            }
+        }
+        self.angle.map_or((0.0, 0.0), |a| (a.cos(), a.sin()))
+    }
+}
+
 /// Parses an opt-in boolean environment variable (`1`, `true`, `yes`, `on`,
 /// ignoring surrounding whitespace and ASCII case).
 fn parse_env_flag(value: &str) -> bool {
@@ -699,7 +778,12 @@ impl State {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         self.update(devices, MOUSE, mouse.map(Value::Mouse), now, &mut events);
-        let stand_in = merged(fallback(&keys), mouse_pad);
+        #[allow(unused_mut)]
+        let mut stand_in = merged(fallback(&keys), mouse_pad);
+        #[cfg(windows)]
+        if WHEEL_PICKED.load(Ordering::Relaxed) {
+            stand_in.buttons &= !LEFT_SHOULDER;
+        }
         if one_pad {
             let pad = pads.into_iter().flatten().fold(stand_in, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
@@ -1368,9 +1452,10 @@ mod host {
         XInputSetState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetForegroundWindow, GetWindowInfo, GetWindowThreadProcessId, HTCLIENT,
-        PostMessageW, SetCursorPos, WINDOWINFO, WM_MOUSEMOVE, WM_SETCURSOR,
+        ClipCursor, GetCursorPos, GetForegroundWindow, GetWindowInfo, GetWindowThreadProcessId,
+        HTCLIENT, PostMessageW, SetCursorPos, WINDOWINFO, WM_MOUSEMOVE, WM_SETCURSOR,
     };
+    use windows_sys::Win32::Foundation::RECT;
 
     use super::*;
 
@@ -1424,15 +1509,37 @@ mod host {
         mouse_last_poll: Option<Instant>,
         mouse_look: MouseLook,
         mouse_buttons: MouseButtons,
+        /// The player freed the mouse (Esc, P or F2): no locking by itself
+        /// until a click in the window or the menu key again.
+        free: bool,
+        menu_was_down: bool,
+        lmb_was_down: bool,
+        wheel: WheelPick,
     }
 
     impl Host {
+        fn lock_look(&mut self, locked: bool, hwnd: HWND) {
+            self.set_mouse_locked(locked, Some(hwnd));
+            self.just_locked = locked;
+            self.mouse_look.reset();
+        }
+
+        fn close_wheel(&mut self) {
+            self.wheel = WheelPick::default();
+            WHEEL_PICKED.store(false, Ordering::Relaxed);
+        }
+
         fn set_mouse_locked(&mut self, locked: bool, hwnd: Option<HWND>) {
             if self.mouse_locked == locked {
                 return;
             }
             self.mouse_locked = locked;
             CURSOR_LOCKED.store(locked, Ordering::Release);
+            if !locked {
+                // SAFETY: a null rectangle frees the cursor (it is clipped to
+                // the game window only while locked).
+                unsafe { ClipCursor(std::ptr::null()) };
+            }
             if let Some(hwnd) = hwnd {
                 // Prompt the window's UI thread to run WM_SETCURSOR right away
                 // so the cursor hides/reappears the instant `~`/`F2`/`Esc`/`P`
@@ -1544,10 +1651,14 @@ mod host {
         fn mouse_pad(&mut self, active: bool) -> PadState {
             if !gta_kbm() || !active {
                 self.disarm_mouse(foreground_window(), "stand-in inactive");
+                self.close_wheel();
+                WHEEL.store(0, Ordering::Relaxed);
                 return PadState::default();
             }
             let Some(hwnd) = foreground_window() else {
                 self.disarm_mouse(None, "focus lost");
+                self.close_wheel();
+                WHEEL.store(0, Ordering::Relaxed);
                 return PadState::default();
             };
 
@@ -1561,21 +1672,26 @@ mod host {
             let toggle_down = key_down(0x71) || key_down(0xC0);
             if toggle_down && !self.toggle_was_down {
                 let next = !self.mouse_locked;
-                self.set_mouse_locked(next, Some(hwnd));
-                self.just_locked = next;
-                self.mouse_look.reset();
+                self.lock_look(next, hwnd);
+                self.free = !next;
                 tracing::info!(locked = next, "mouse look toggled");
             }
             self.toggle_was_down = toggle_down;
 
             // Esc (0x1B) or P opens the pause menu and frees the mouse so the
-            // user is never trapped in mouse-look mode.
-            if self.mouse_locked && (key_down(0x1B) || key_down(i32::from(b'P'))) {
-                self.set_mouse_locked(false, Some(hwnd));
-                self.just_locked = false;
-                self.mouse_look.reset();
-                tracing::info!("mouse look unlocked (menu key)");
+            // user is never trapped in mouse-look mode; pressed again (the
+            // menu closes) the mouse locks again.
+            let menu_down = key_down(0x1B) || key_down(i32::from(b'P'));
+            if menu_down && !self.menu_was_down {
+                if self.mouse_locked {
+                    self.lock_look(false, hwnd);
+                    self.free = true;
+                    tracing::info!("mouse look unlocked (menu key)");
+                } else if self.free && auto_lock() {
+                    self.free = false;
+                }
             }
+            self.menu_was_down = menu_down;
 
             let Some((c_left, c_top, c_right, c_bottom)) = client_rect_screen(hwnd) else {
                 self.disarm_mouse(Some(hwnd), "client unavailable");
@@ -1594,62 +1710,112 @@ mod host {
                 .replace(now)
                 .map_or(POLL, |prev| now.saturating_duration_since(prev));
 
-            let (right_x, right_y) = if self.mouse_locked {
+            let in_client =
+                (c_left..c_right).contains(&pos.x) && (c_top..c_bottom).contains(&pos.y);
+            // Freed, a click in the window locks the mouse again (that click
+            // is not passed on to the game).
+            let lmb_down = key_down(0x01);
+            if auto_lock() && self.free && !self.mouse_locked && in_client && lmb_down
+                && !self.lmb_was_down
+            {
+                self.free = false;
+                self.mouse_buttons.reset();
+            }
+            self.lmb_was_down = lmb_down;
+            // Locked into the game whenever its window is in front, as on PC.
+            if auto_lock() && !self.free && !self.mouse_locked {
+                self.lock_look(true, hwnd);
+                tracing::info!("mouse look locked (the game window is in front)");
+            }
+
+            let (dx, dy) = if self.mouse_locked {
+                // Kept inside the game window, so a quick flick cannot click
+                // another window.
+                let rect = RECT {
+                    left: c_left,
+                    top: c_top,
+                    right: c_right,
+                    bottom: c_bottom,
+                };
+                // SAFETY: a valid rectangle in screen coordinates.
+                unsafe { ClipCursor(&rect) };
                 let cx = c_left + (c_right - c_left) / 2;
                 let cy = c_top + (c_bottom - c_top) / 2;
-                let (dx, dy) = if self.just_locked {
+                let warp_failed = |host: &mut Self| {
+                    host.set_mouse_locked(false, Some(hwnd));
+                    host.mouse_look.reset();
+                    // No locking by itself again: it would only fail again.
+                    host.free = true;
+                    tracing::warn!("mouse look unlocked (cursor warp failed)");
+                };
+                if self.just_locked {
                     self.just_locked = false;
-                    if let Some(anchor) = recenter_cursor(cx, cy) {
-                        self.anchor = anchor;
-                    } else {
-                        self.set_mouse_locked(false, Some(hwnd));
-                        self.mouse_look.reset();
-                        tracing::warn!("mouse look unlocked (cursor warp failed)");
+                    match recenter_cursor(cx, cy) {
+                        Some(anchor) => self.anchor = anchor,
+                        None => warp_failed(self),
                     }
                     (0, 0)
                 } else {
                     let dx = pos.x - self.anchor.0;
                     let dy = pos.y - self.anchor.1;
-                    if dx != 0 || dy != 0 {
-                        if let Some(anchor) = recenter_cursor(cx, cy) {
-                            self.anchor = anchor;
-                            (dx, dy)
-                        } else {
-                            self.set_mouse_locked(false, Some(hwnd));
-                            self.mouse_look.reset();
-                            tracing::warn!("mouse look unlocked (cursor warp failed)");
-                            (0, 0)
-                        }
+                    if dx == 0 && dy == 0 {
+                        (0, 0)
+                    } else if let Some(anchor) = recenter_cursor(cx, cy) {
+                        self.anchor = anchor;
+                        (dx, dy)
                     } else {
+                        warp_failed(self);
                         (0, 0)
                     }
-                };
-                if self.mouse_locked {
-                    self.mouse_look
-                        .step(dx, dy, dt, mouse_sens(), mouse_invert_y())
-                } else {
-                    (0.0, 0.0)
                 }
+            } else {
+                (0, 0)
+            };
+
+            // Tab held: the weapon wheel (LB) is open.
+            let scrolled = WHEEL.swap(0, Ordering::Relaxed);
+            let tab = key_down(0x09);
+            if tab && !self.wheel.open {
+                self.wheel = WheelPick {
+                    open: true,
+                    ..Default::default()
+                };
+            } else if !tab && self.wheel.open {
+                self.close_wheel();
+                // A click still held from picking does not shoot afterwards.
+                self.mouse_buttons.reset();
+            }
+
+            let [lmb, rmb, mmb] = self.mouse_buttons.update(
+                [lmb_down, key_down(0x02), key_down(0x04)],
+                self.mouse_locked || in_client,
+            );
+            let (right_x, right_y) = if self.wheel.open {
+                self.mouse_look.reset();
+                if lmb && !self.wheel.picked {
+                    // Picked: LB lets go with the stick still on the slot.
+                    self.wheel.picked = true;
+                    WHEEL_PICKED.store(true, Ordering::Relaxed);
+                }
+                self.wheel.step(dx, dy, scrolled)
+            } else if self.mouse_locked {
+                self.mouse_look
+                    .step(dx, dy, dt, mouse_sens(), mouse_invert_y())
             } else {
                 self.mouse_look.reset();
                 (0.0, 0.0)
             };
 
-            let in_client =
-                (c_left..c_right).contains(&pos.x) && (c_top..c_bottom).contains(&pos.y);
-            let [lmb, rmb, mmb] = self.mouse_buttons.update(
-                [key_down(0x01), key_down(0x02), key_down(0x04)],
-                self.mouse_locked || in_client,
-            );
             let mut pad = PadState {
                 right_x,
                 right_y,
                 ..Default::default()
             };
-            if lmb {
+            // In the weapon wheel the buttons pick, they do not shoot or aim.
+            if lmb && !self.wheel.open {
                 pad.right_trigger = 1.0; // LMB: Shoot / Attack / Gas (RT)
             }
-            if rmb {
+            if rmb && !self.wheel.open {
                 pad.left_trigger = 1.0; // RMB: Aim / Brake-Reverse (LT)
             }
             if mmb {
@@ -2499,6 +2665,34 @@ mod tests {
             [true, false, true]
         );
         assert_eq!(buttons.update([false, false, false], false), [false; 3]);
+    }
+
+    #[test]
+    fn the_weapon_wheel_points_with_the_mouse_and_scrolls_a_slot_a_notch() {
+        let close = |(x, y): (f32, f32), (ex, ey): (f32, f32)| {
+            assert!((x - ex).abs() < 1e-4 && (y - ey).abs() < 1e-4, "{x},{y} != {ex},{ey}")
+        };
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let mut wheel = WheelPick::default();
+        // Nothing pointed at yet: the stick rests.
+        close(wheel.step(0, 0, 0), (0.0, 0.0));
+        // A small nudge is not enough to point.
+        close(wheel.step(20, 0, 0), (0.0, 0.0));
+        // Moving the mouse right points right.
+        close(wheel.step(80, 0, 0), (1.0, 0.0));
+        // One notch down moves one slot clockwise, half a notch nothing.
+        close(wheel.step(0, 0, -120), (half, -half));
+        close(wheel.step(0, 0, -60), (half, -half));
+        close(wheel.step(0, 0, -60), (0.0, -1.0));
+        // Up goes back counterclockwise.
+        close(wheel.step(0, 0, 240), (1.0, 0.0));
+        // Picked: the stick holds the slot whatever the mouse does.
+        wheel.picked = true;
+        close(wheel.step(-500, 300, 360), (1.0, 0.0));
+
+        // Scrolling first starts from the top slot.
+        let mut wheel = WheelPick::default();
+        close(wheel.step(0, 0, 120), (-half, half));
     }
 
     #[test]

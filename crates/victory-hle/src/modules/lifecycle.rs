@@ -536,6 +536,10 @@ extern "system" fn window_proc(
     if title_window && message == wm::WM_INPUT {
         super::gameinput::mouse::receive(hwnd, wparam, lparam);
     }
+    // Scrolling for the weapon wheel (VICTORY_KBM_GTA); the title still gets it.
+    if title_window && message == wm::WM_MOUSEWHEEL {
+        super::gameinput::note_wheel((wparam >> 16) as u16 as i16);
+    }
     if message == wm::WM_NCDESTROY {
         WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).remove(&(hwnd as usize));
         if title_window {
