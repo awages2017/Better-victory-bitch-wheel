@@ -3332,8 +3332,10 @@ impl State {
                 unsafe { list.list.SetComputeRoot32BitConstant(param, threads[0], word) };
             }
         }
+        let timed = crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name);
         // SAFETY: an open list with everything set.
         unsafe { list.list.Dispatch(x, y, z) };
+        crate::passtime::end(&list.list, timed);
         self.buffers_written();
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
         use crate::ambient::{Dispatched, Role, note_reflect};
@@ -3806,8 +3808,11 @@ impl State {
                     if x > 65_535 {
                         once!(x, "a mesh dispatch of more groups than the host takes: cut");
                     }
+                    let timed = crate::pipeline::host_pipeline(self.pipeline as This)
+                        .and_then(|p| crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name));
                     // SAFETY: an open list with everything set.
                     unsafe { l6.DispatchMesh(x.min(65_535), 1, 1) };
+                    crate::passtime::end(&list.list, timed);
                     self.drew(
                         list,
                         crate::pipeline::host_pipeline(self.pipeline as This),
@@ -4304,11 +4309,14 @@ impl State {
             };
             #[cfg(feature = "diagnostics")]
             list.note_op(|| self.op_text(format!("draw {count}x{instances}"), false));
+            let timed = crate::pipeline::host_pipeline(self.pipeline as This)
+                .and_then(|p| crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name));
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
                     .DrawInstanced(count, instances, from, first_instance)
             };
+            crate::passtime::end(&list.list, timed);
             self.drew(
                 list,
                 crate::pipeline::host_pipeline(self.pipeline as This),
@@ -4414,11 +4422,14 @@ impl State {
         if ran {
             #[cfg(feature = "diagnostics")]
             list.note_op(|| self.op_text(format!("indexed {indices}x{instances}"), false));
+            let timed = crate::pipeline::host_pipeline(self.pipeline as This)
+                .and_then(|p| crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name));
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
                     .DrawIndexedInstanced(indices, instances, first, base, first_instance)
             };
+            crate::passtime::end(&list.list, timed);
             self.drew(
                 list,
                 crate::pipeline::host_pipeline(self.pipeline as This),
@@ -4753,6 +4764,7 @@ impl State {
         if kind == MESH {
             self.mesh_scissor(list, true);
         }
+        let timed = crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name);
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
         unsafe {
@@ -4765,6 +4777,7 @@ impl State {
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
         };
+        crate::passtime::end(&list.list, timed);
         if kind == MESH {
             self.mesh_scissor(list, false);
         }

@@ -1110,6 +1110,12 @@ fn create() -> windows::core::Result<Host> {
 }
 
 impl Host {
+    /// Ticks a second of the direct queue's timestamps (`crate::passtime`).
+    pub(crate) fn timestamp_frequency(&self) -> u64 {
+        // SAFETY: a plain query.
+        unsafe { self.queue.GetTimestampFrequency() }.unwrap_or(1)
+    }
+
     /// The driver's version, as the system counts it (0: not known).
     pub(crate) fn driver(&self) -> i64 {
         let adapter = self.adapter.as_ref();
