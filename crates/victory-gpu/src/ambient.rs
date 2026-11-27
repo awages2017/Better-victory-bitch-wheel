@@ -186,12 +186,14 @@ fn air() -> f32 {
     })
 }
 
-/// The least light around a point the estimate gives, as a neutral level
+/// The least light around a point the estimate gives, as a share of the room's slow mean
 /// (`VICTORY_AMBIENT_FLOOR=<level>`; unset or 0: none, as before; 507KAZ).
 /// The estimate is one bounce of what the visible surfaces send out: a room
 /// lit by a few lamps sends out little, so it stays near black where the
 /// title's traced light would have filled it. With a floor, every point gets
-/// at least this much (shaded in creases as the rest). It reaches the shader
+/// at least that share of the light the room's windows and lamps send out (shaded in
+/// creases as the rest): a share, since the title scales all its light by a factor
+/// that follows the scene (its lux compression). It reaches the shader
 /// as a negative `constant`, which the estimate's path otherwise ignores.
 fn floor() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
@@ -530,8 +532,8 @@ void hold(uint3 at : SV_DispatchThreadID) {
             around += b.x * b.y * float3(points[at0].w, points[at0 + 1].w, points[at0 + 2].w);
         }
         around = lerp(around, cells[CELLS].rgb, 0.2);
-        // (the floor: `VICTORY_AMBIENT_FLOOR`, a negative constant)
-        around = max(around, float3(1.0, 0.98, 0.94) * max(-constant, 0.0));
+        // (the floor: `VICTORY_AMBIENT_FLOOR`, a share of the room's slow mean, as a negative constant)
+        around = max(around, cells[CELLS].rgb * max(-constant, 0.0));
     }
     float top = most * dot(around, LUMA);
     float3 c = unpack(light[at.xy]);
@@ -599,9 +601,11 @@ void raise(uint3 at : SV_DispatchThreadID) {
     found = all + 1.2 * float3(dot(sr.xyz, n), dot(sg.xyz, n), dot(sb.xyz, n)) / sum;
     found = clamp(found, 0.2 * all, 2.5 * all);
     found = lerp(found, cells[CELLS].rgb, 0.2) * level * open;
-    // The floor (`VICTORY_AMBIENT_FLOOR`, a negative constant): a lamp-lit room
+    // The floor (`VICTORY_AMBIENT_FLOOR`, a negative constant): a share of the room's slow mean,
+    // the light its windows and lamps send out, so a surface facing away from them (floors,
+    // ceilings) or a lamp-lit room
     // never goes black for want of a second bounce.
-    found = max(found, float3(1.0, 0.98, 0.94) * max(-constant, 0.0) * open);
+    found = max(found, cells[CELLS].rgb * max(-constant, 0.0) * open);
     float3 was = unpack(light[p]);
     float left = dot(was, LUMA);
     // Magenta (green far below red and blue) is what the probes' memory held, not light.
