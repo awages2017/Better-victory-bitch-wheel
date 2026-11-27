@@ -65,7 +65,7 @@ rem scattering_transmittance_system:CS_IndirectApplyDiffusionInScattering_HeatHa
 rem VICTORY_EARLY_DEPTH=1 (VIctory-NVIDIA 41b4a05; in Vice-Tay, off by default): pixel programs keep the console's
 rem early depth test, so glass behind a character no longer writes its depth over theirs.
 rem VICTORY_LANE_CORE=1: the thread that prepares each frame for the card (the one a frame waits for) gets a fast
-rem core of its own, shared with nothing else of the game ('nolane' turns it off).
+rem core of its own, shared with nothing else of the game. Off: it lowered fps here (27 Nov); 'lane' turns it on.
 rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
 setlocal
@@ -78,7 +78,7 @@ set "RESERVE=0"
 set "SHADE=0,0.6"
 set "DS4=1"
 set "COMPACT=1"
-set "LANE=1"
+set "LANE=0"
 set "MISS="
 set "ACTIVATE=1"
 set "RESOLVE=0"
@@ -107,6 +107,7 @@ for %%a in (%*) do (
   if /i "%%a"=="walk" set "MISS=0" & set "ACTIVATE=0"
   if /i "%%a"=="nopad" set "DS4=0"
   if /i "%%a"=="bigpanel" set "COMPACT=0"
+  if /i "%%a"=="lane" set "LANE=1"
   if /i "%%a"=="nolane" set "LANE=0"
 )
 set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%"
