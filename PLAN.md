@@ -22,6 +22,7 @@ an **RTX 30-series** card and working frame generation.
 | `OpenExistingHeapFromAddress1` maps the 174 MB constants heap (`VICTORY_PORT_CONSTANTS=1`) | `victory-gpu` | vkd3d-proton support is uncertain. Fallback: `VICTORY_PORT_CONSTANTS=0`, which is slower on the CPU but safe. |
 | Runtime `D3DCompile` (FXC, `cs_5_1`) for MFG/compose/indirect shaders | `mfg.rs`, `compose.rs`, `indirect.rs`, `inplace.rs`, `host.rs` | Wine's `d3dcompiler_47` (vkd3d-shader) may miscompile or reject them. Fix: **precompile at build time** and embed the bytecode. |
 | Windows launchers (`.cmd` / `.ps1`) | `PLAY_FRAMEGEN.cmd`, `scripts/*.ps1` | Need a bash launcher for Linux. |
+| Streamline is loaded from `VICTORY_STREAMLINE_DIR` (default `%LOCALAPPDATA%\victory\...`) and `sl.interposer.dll` is **always** Authenticode-checked with `WinVerifyTrust` | `streamline.rs:336-341, 508` | Lets us point it at DLSS Unlocked's Streamline folder. `WinVerifyTrust` may fail under Wine, so we need an opt-out. |
 
 ---
 
@@ -37,45 +38,65 @@ an **RTX 30-series** card and working frame generation.
 
 ## 2. Frame generation on RTX 30 (the core change)
 
-Three tiers, in order of effort. Ship tier A first. It makes FG work right away.
+### Key input: [ShyVortex/dlss-unlocked](https://github.com/ShyVortex/dlss-unlocked)
+A package built on OptiScaler that **turns on DLSS Frame Generation / MFG on RTX 20/30**
+for any D3D12 program that calls Streamline DLSS-G. It supports Proton. It bundles:
+- **`dlssg_sm86`** (sdli1995 / SilyNoMeta): native DLSS-G/MFG unlocker for Turing/Ampere (2x–4x).
+- **DLSSG→FSR3** (Nukem9): converts DLSS-G calls into AMD FSR 3.1 frame generation (fallback).
+- OptiScaler as the `dxgi.dll` proxy that loads everything, an nvapi spoof, Streamline 2.14.16, and an in-game overlay (`Insert`).
 
-### A. Route every FG request to the built-in GPU MFG on non-DLSS-G GPUs (small, do first)
-- **Detect support** at startup: we already call `slIsFeatureSupported(FEATURE_DLSS_G)`
-  (`streamline.rs:412`). Add a fallback: if FG was asked for and DLSS-G is not
-  supported, set the MFG multiplier from `VICTORY_FRAMEGEN_X` (2x included) and log
-  `DLSS-G unavailable on this GPU → using GPU Optical-Flow MFG`.
-- Make `mfg::env_multiplier()` also accept the fallback value (an `AtomicU32`
-  override set by streamline init), so `host.rs` picks MFG with no other changes.
-- Fix `apps/victory/src/play.rs:217` (double-click path) and both launchers so that
-  "2x" on RTX 20/30 sets `VICTORY_MFG_X=2` instead of `VICTORY_FRAMEGEN=1`.
-- Default to **2x on RTX 30**. 3x+ from block-matching flow looks bad at low base FPS. Allow it, but warn.
-- Keep Reflex Boost + DLSS SR on. They run on RTX 30.
-- F1 menu label: show "GPU MFG" rather than "DLSS FG" when on the fallback path.
+**Why it fits VIctory:** its only requirement is "the program calls Streamline DLSS SR + DLSS-G".
+**VIctory already does that** (`streamline.rs`: `slDLSSGSetOptions`, tagged MVs/depth/HUD-less,
+PCL markers). From the unlocker's view, `victory.exe` is the game. So we don't need to write
+our own FSR3 integration (the old tier C). DLSS Unlocked already routes DLSS-G to native-on-Ampere or FSR3.
 
-### B. Better MFG quality using the game's motion vectors + depth (medium)
-The layer already tags **motion vectors, depth, and jitter** for DLSS
-(`streamline/plan.rs`: `mvec_scale`, `constants`). The MFG ignores them and
-estimates flow from luma alone, which smears on fast camera moves and disocclusions.
-- Feed the DLSS-tagged MV + depth resources into the `flow` pass as the primary
-  vector field. Keep block matching only as a refinement and for UI/particles
-  that have no MVs.
-- Use depth to settle occlusion in `warp` (nearer surface wins) instead of the bidirectional heuristic alone.
-- Keep the HUD lock. Add a HUD mask from the pre-UI vs. post-UI frame if the layer can capture both.
+### Tier A: DLSS Unlocked integration (do first, mostly launcher + small code changes)
+1. **Setup script** `scripts/get-dlss-unlocked.sh` (and a `.ps1` for Windows):
+   downloads a **pinned** `dlss-unlocked-standalone-*.zip` release, checks its **SHA-256**,
+   and unpacks it into `~/.local/share/victory/dlss-unlocked/<version>/`.
+   **Never commit those binaries to this repo** (same asset policy as upstream).
+2. **Placement**: copy `dxgi.dll`, `OptiScaler.ini` and `OptiScaler/` next to `victory.exe`
+   (OptiScaler hooks the process that loads it, and that process is `victory.exe`; nothing goes in the game dump folder).
+   Skip the optional `nvngx_dlssnr` / REPatch files. VIctory doesn't need them, and the DLSS-NR
+   DLL is pulled from a file-sharing host (catbox), not from NVIDIA.
+3. **Point VIctory at the bundled Streamline**: `VICTORY_STREAMLINE_DIR=<victory dir>/OptiScaler/streamline`.
+4. **Code: signature check opt-out.** Add `VICTORY_SL_VERIFY=0` to skip `WinVerifyTrust`, and default it to off
+   **only when Wine is detected** (Wine's wintrust often can't build the chain). On Windows it stays on.
+5. **Code: let the RTX 30 DLSS-G path through.** With the unlocker loaded, `slIsFeatureSupported(DLSS_G)`
+   should succeed. Check in logs that it does. If Streamline still says no, add `VICTORY_FRAMEGEN_FORCE=1`
+   to skip VIctory's own gate and let OptiScaler handle it.
+6. **Code: MFG multiplier on Ampere.** `VICTORY_FRAMEGEN_X=3/4` now goes to DLSS-G (`numFramesToGenerate`)
+   instead of the optical-flow MFG. Stop forcing 3x+ to the in-house MFG when the unlocker is present
+   (`play-gta6-framegen.ps1:62`, `play.rs:217`).
+7. **OptiScaler.ini preset** shipped in this repo (our own text config, fine to commit):
+   `[DLSSG] MfgUnlock=true`, `MfgUnlocker=auto` (dlssg_sm86 on 30-series). FG backend = native DLSS-G,
+   FSR3 as fallback. Upscaler left to VIctory's own DLSS SR call.
+8. **Proton launch env** (from DLSS Unlocked's README, needed for `dlssg_sm86`):
+   `WINEDLLOVERRIDES="dxgi=n,b" PROTON_ENABLE_NVAPI=1 PROTON_NVIDIA_NVCUDA=1`.
+9. **F1/F3 labels**: show "DLSS-G (unlocked)" vs "GPU MFG" so it's clear which backend is running.
 
-### C. AMD FidelityFX FSR 3.1 Frame Generation (larger, best quality on RTX 30)
-- FSR 3.1 FG is **MIT-licensed**, vendor-agnostic, runs on RTX 30, and is decoupled:
-  it can sit on top of **DLSS SR** for upscaling.
-- Integrate the FidelityFX SDK D3D12 backend (`ffxFrameGeneration` + its frame-interpolation
-  swapchain, or the manual "present callback" mode, since the presenter is ours in `host.rs`).
-- Inputs we already have: MVs, depth, jitter, camera near/far/FOV (from `plan.rs`), HUD-less color if available.
-- Fetch the SDK DLLs with a script, like `Get-NVIDIA-DLSS.cmd` does now. Don't commit them.
-- New mode: `VICTORY_FG_BACKEND=auto|dlssg|fsr3|mfg`. `auto` = DLSS-G on 40/50 → FSR3 on everything else → MFG fallback.
-- Pacing: FSR3 needs steady frame pacing. Keep the `≤2.5 ms` MFG pacing cap logic, and test with Reflex on.
+**Risks to test early (M3/M4):**
+- OptiScaler hooks swapchain creation. VIctory builds its own swapchain in `host.rs` (3 buffers when MFG is on,
+  its own present hook, pacing). Check that this doesn't double-hook or fight with `present_hook`. If it does,
+  turn off VIctory's own present pacing when OptiScaler is detected (`GetModuleHandle("OptiScaler")`/dxgi export check).
+- Frame-gen VRAM cost on 8–10 GB cards (DLSS-G ~1–1.5 GB). Lower `VICTORY_TEXTURE_ROOM_PERCENT` when it's on.
+- These are unaudited closed-source DLLs injected into the process. Fine for a single-player offline title. Pin the versions and hashes.
 
-### Zero-code fallback on Linux (document it, no build needed)
-- **lsfg-vk** (Vulkan layer for Lossless Scaling's frame gen, needs the Steam app
-  Lossless Scaling) works on vkd3d-proton output with any GPU. Document it as a
-  "works today" option while A–C are built.
+### Tier B: improve the built-in GPU MFG (fallback, medium)
+Still worth doing for when the unlocker breaks after a driver/Proton update:
+- **Auto fallback**: if FG was asked for and DLSS-G is still not available (no unlocker, or it failed),
+  route the request to `mfg.rs` (`VICTORY_MFG_X`, 2x default) instead of quietly running with no FG
+  (today `host.rs:~9980` only uses MFG when Streamline FG is not live, but the launcher never sets `VICTORY_MFG_X` for 2x).
+- Feed the DLSS-tagged **motion vectors + depth** (`streamline/plan.rs`) into the `flow`/`warp` passes
+  instead of luma-only block matching. Depth decides occlusion.
+
+### Zero-code fallback
+- **lsfg-vk** (Lossless Scaling frame gen as a Vulkan layer, needs the Steam app) works on vkd3d-proton output on any GPU.
+- DLSS Unlocked also bundles **NVSmooth30** (driver Smooth Motion on RTX 30). It's another driver-level option to try if both above fail.
+
+### FG backend selection (final)
+`VICTORY_FG_BACKEND=auto|dlssg|mfg|off`
+- `auto`: DLSS-G if Streamline reports it (native on 40/50, **unlocked on 20/30**), else built-in MFG.
 
 ---
 
@@ -93,7 +114,9 @@ estimates flow from luma alone, which smears on fast camera moves and disocclusi
 - Reads `game_dir.txt`, sets the `VICTORY_*` env vars (same menu: profile → DLSS level → FG multiplier),
   runs `victory.exe` through `umu-run` (or `proton run` with `STEAM_COMPAT_DATA_PATH`).
 - Commands: `./play.sh`, `./play.sh check` (driver, Proton, nvapi, Vulkan extensions,
-  GPU arch → recommends FG backend), `./play.sh warm`, `./play.sh dlss` (fetch Streamline DLLs with curl).
+  GPU arch, DLSS Unlocked present + hash OK → recommends FG backend), `./play.sh warm`,
+  `./play.sh dlss` (fetch Streamline DLLs), `./play.sh unlock` (fetch + install DLSS Unlocked, section 2).
+- Sets `WINEDLLOVERRIDES="dxgi=n,b" PROTON_ENABLE_NVAPI=1 PROTON_NVIDIA_NVCUDA=1` when the unlocker is installed.
 - Uses its own Wine prefix (`~/.local/share/victory/pfx`). Caches/saves go in the prefix's `%LOCALAPPDATA%\victory`.
 - Optional: a `.desktop` file and a "Add as non-Steam game" how-to with launch options.
 
@@ -130,10 +153,11 @@ VRAM varies a lot across the line, so ship per-card defaults (`play.sh check` pi
 |---|---|---|---|---|
 | 3050 / 3060 Ti / 3070 / 3070 Ti (8 GB) | Series S or X 1080p→1440p | Balanced/Performance | 2x | 85% |
 | 3080 10 GB | Series X 1440p | Quality/Balanced | 2x | 88% |
-| 3060 12 GB / 3080 12 GB / 3080 Ti | Series X 1440p | Quality | 2x (3x optional) | 90% |
+| 3060 12 GB / 3080 12 GB / 3080 Ti | Series X 1440p | Quality | 2x (3x optional) | 88% |
 | 3090 / 3090 Ti (24 GB) | Series X EXTREME | Quality/DLAA | 2x–3x | 92% |
 
 - DLSS 4 Preset K (transformer) runs on RTX 30 but costs more than on 40-series. Offer **Preset E (CNN)** as a faster option for 3050/3060.
+- DLSS-G (unlocked) costs ~1–1.5 GB VRAM. The texture room values above assume it's on.
 - FG adds latency. Target a base FPS ≥ 40 before turning FG on. Show a warning in F3 when the base FPS is below 30.
 
 ---
@@ -144,22 +168,24 @@ VRAM varies a lot across the line, so ship per-card defaults (`play.sh check` pi
 |---|---|---|
 | M1 | Fork imported, README fork section, `docs/linux.md` draft | Builds on Windows CI as before |
 | M2 | Cross-compile with `cargo-xwin` on Linux + Linux CI job | `victory.exe` built on CachyOS |
-| M3 | Runs under proton-cachyos: boots to menu (DLSS SR + Reflex, FG off) | Log shows DLSS SR supported, no loader faults |
-| M4 | **Tier A**: FG fallback to GPU MFG on RTX 30, launchers fixed | F3 shows FG FPS ≈ 2× base on a 30-series card |
-| M5 | Precompiled DXIL shaders, Wine safe-defaults, `play.sh` complete | Same results with `VICTORY_RUNTIME_FXC` unset |
-| M6 | **Tier B**: MV/depth-guided MFG | Visibly less smearing in driving/camera-pan captures |
-| M7 | **Tier C**: FSR 3.1 FG backend, `VICTORY_FG_BACKEND=auto` | FSR3 FG on RTX 30 with DLSS SR, stable pacing |
+| M3 | Runs under proton-cachyos: boots to menu (DLSS SR + Reflex, FG off), `VICTORY_SL_VERIFY` opt-out | Log shows DLSS SR supported, no loader faults |
+| M4 | **Tier A**: DLSS Unlocked fetched/pinned, `play.sh unlock`, OptiScaler preset, launch env | Log shows `DLSS Frame Generation is supported`, F3 FG FPS ≈ 2× base on RTX 30 |
+| M5 | Ampere MFG 3x/4x through DLSS-G; `VICTORY_FG_BACKEND=auto` | 3x/4x stable, no swapchain/present-hook conflicts |
+| M6 | Precompiled DXIL shaders, Wine safe defaults, `play.sh` complete | Same results with `VICTORY_RUNTIME_FXC` unset |
+| M7 | **Tier B**: auto MFG fallback + MV/depth-guided MFG | FG still works with the unlocker removed |
 | M8 | RTX 30 profiles + warm-up under Proton | Shader/pipeline warm runs under Proton; fewer hitches |
 
 ## 6. Testing
 - Unit tests: FG backend selection (`play.rs`-style env tests), MFG multiplier fallback, path conversion.
 - Manual matrix: {Windows, CachyOS/Proton} × {FG off, MFG 2x, FSR3 2x} × {8 GB, ≥10 GB card}.
   Record base FPS, FG FPS, frame-time 1% lows, VRAM (F3 + MangoHud on Linux).
-- Watch the logs for: `Streamline: DLSS Frame Generation is not supported here` (expected on RTX 30),
+  FG matrix: {DLSS-G via dlssg_sm86, DLSS-G→FSR3, built-in MFG} × {2x, 3x, 4x}.
+- Watch the logs for: `Streamline: DLSS Frame Generation is supported` (with unlocker) / `not supported` (without),
+  OptiScaler's own `OptiScaler.log`,
   the MFG fallback line, `OpenExistingHeapFromAddress1` result, placeholder self-test result.
 
 ## 7. Open questions for you
 1. Which exact 30-series card and how much RAM? Sets the default profile (section 4).
 2. Steam (non-Steam game + proton-cachyos) or `umu-run`/Lutris/Heroic?
-3. OK with an FSR 3.1 dependency (AMD SDK fetched at setup) for the best RTX 30 quality, or MFG-only?
+3. OK with downloading DLSS Unlocked's prebuilt DLLs (closed-source, pinned by hash) at setup? Or only the built-in MFG?
 4. Build `victory.exe` on CachyOS (cargo-xwin), or download it from GitHub Actions?
