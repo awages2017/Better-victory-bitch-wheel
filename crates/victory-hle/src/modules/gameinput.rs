@@ -63,27 +63,35 @@ const KEYBOARD: usize = PADS + 1;
 const MOUSE: usize = PADS + 2;
 const DEVICES: usize = PADS + 3;
 
-/// Readings kept per device for next/previous lookups.
+/// Readings kept per device for next/previous lookups (250 Hz low-latency polling).
 const HISTORY: usize = 256;
-const POLL: Duration = Duration::from_millis(8);
+const POLL: Duration = Duration::from_millis(4);
 
-/// The keyboard's stand-in gamepad (virtual key, button); README lists it.
-/// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
-const FALLBACK_BUTTONS: [(u8, u32); 14] = [
-    (0x1B, MENU), // Esc
-    (0x09, VIEW), // Tab
-    (0x0D, A),    // Enter
-    (0x08, B),    // Backspace
-    (b'X', X),
-    (b'Y', Y),
-    (0x26, UP), // arrows
-    (0x28, DOWN),
-    (0x25, LEFT),
-    (0x27, RIGHT),
-    (b'Q', LEFT_SHOULDER),
-    (b'E', RIGHT_SHOULDER),
-    (b'F', LEFT_STICK),
-    (b'H', RIGHT_STICK),
+/// The keyboard's stand-in gamepad (virtual key, button); native GTA VI PC layout.
+/// Sticks: W/A/S/D left, I/J/K/L right (plus mouse); triggers Z/C (plus RMB/LMB).
+/// Map = M (View), Jump = Space (A), Sprint = Shift (L3/Left Stick), Enter Car = F (Y),
+/// Reload = R (X), Crouch/Back = Ctrl/Backspace (B), Weapon Wheel = Tab (LB),
+/// Cover = Q (RB), Interact = E (D-Pad Right).
+const FALLBACK_BUTTONS: [(u8, u32); 19] = [
+    (0x1B, MENU),           // Esc: Pause Menu
+    (b'M', VIEW),           // M: Map
+    (0x0D, A),              // Enter: Confirm (menus)
+    (0x20, A),              // Space: Jump / Vault / Handbrake
+    (0xA0, LEFT_STICK),     // Left Shift: Sprint (with W)
+    (0xA1, LEFT_STICK),     // Right Shift: Sprint
+    (0x08, B),              // Backspace: Back (menus)
+    (0xA2, B),              // Left Ctrl: Crouch / Dodge / Melee
+    (b'R', X),              // R: Reload / Action
+    (b'F', Y),              // F: Enter / Exit Vehicle
+    (0x26, UP),             // Up Arrow: Phone
+    (0x28, DOWN),           // Down Arrow: Minimap / Character Wheel
+    (0x25, LEFT),           // Left Arrow: D-Pad Left
+    (0x27, RIGHT),          // Right Arrow: D-Pad Right
+    (b'E', RIGHT),          // E: Interact / Context / Headlights
+    (b'G', LEFT),           // G: Throw / Secondary
+    (0x09, LEFT_SHOULDER),  // Tab: Weapon Wheel
+    (b'Q', RIGHT_SHOULDER), // Q: Take Cover
+    (b'H', RIGHT_STICK),    // H: Look Behind
 ];
 
 /// A gamepad reading: triggers 0 to 1, sticks -1 to 1 (up positive).
@@ -143,9 +151,58 @@ fn apply_mouse_sample(
     *mouse
 }
 
+/// Converts a captured mouse delta and button mask into a gamepad right-stick
+/// and trigger state so Xbox console builds that read gamepad camera/aim/shoot
+/// respond natively to the mouse (LMB = Right Trigger, RMB = Left Trigger,
+/// MMB = Right Stick Click).
+fn mouse_to_pad(
+    smooth: &mut (f32, f32),
+    (dx, dy): (i64, i64),
+    buttons: u32,
+    sens: f32,
+    menu_open: bool,
+) -> PadState {
+    if menu_open {
+        *smooth = (0.0, 0.0);
+        return PadState::default();
+    }
+    // Blend new delta with exponential decay so 125 Hz polling feels smooth at any frame rate.
+    let target_x = (dx as f32) * sens;
+    let target_y = (-dy as f32) * sens;
+    smooth.0 = (smooth.0 * 0.45 + target_x).clamp(-1.0, 1.0);
+    smooth.1 = (smooth.1 * 0.45 + target_y).clamp(-1.0, 1.0);
+    if smooth.0.abs() < 0.005 {
+        smooth.0 = 0.0;
+    }
+    if smooth.1.abs() < 0.005 {
+        smooth.1 = 0.0;
+    }
+    PadState {
+        buttons: if buttons & 0x4 != 0 { RIGHT_STICK } else { 0 },
+        left_trigger: if buttons & 0x2 != 0 { 1.0 } else { 0.0 },
+        right_trigger: if buttons & 0x1 != 0 { 1.0 } else { 0.0 },
+        right_x: smooth.0,
+        right_y: smooth.1,
+        ..Default::default()
+    }
+}
+
+fn mouse_sensitivity() -> f32 {
+    static SENS: LazyLock<f32> = LazyLock::new(|| {
+        std::env::var("VICTORY_MOUSE_SENS")
+            .ok()
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.055)
+    });
+    *SENS
+}
+
 /// Host input, or a fake in tests.
 trait Source: Send {
     fn mouse(&mut self) -> Option<MouseState> { None }
+    /// Gamepad camera/trigger state derived from captured mouse input.
+    fn mouse_pad(&mut self) -> PadState { PadState::default() }
     /// The pad in host slot `slot`, `None` when the slot is empty.
     fn pad(&mut self, slot: usize) -> Option<PadState>;
     /// Keys held down; none while the title's window lacks focus.
@@ -472,12 +529,15 @@ impl Hub {
 
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
-        let (pads, keys, mouse) = {
+        let (pads, keys, mouse, mouse_pad) = {
             let mut source = lock(&self.source);
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-            (pads, source.keys(), source.mouse())
+            let keys = source.keys();
+            let mouse = source.mouse();
+            let mouse_pad = source.mouse_pad();
+            (pads, keys, mouse, mouse_pad)
         };
-        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse);
+        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse, mouse_pad);
         self.deliver(events);
     }
 
@@ -524,12 +584,14 @@ impl State {
         pads: [Option<PadState>; PADS],
         keys: Vec<KeyState>,
         mouse: Option<MouseState>,
+        mouse_pad: PadState,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         self.update(devices, MOUSE, mouse.map(Value::Mouse), now, &mut events);
+        let kb_mouse = merged(fallback(&keys), mouse_pad);
         if one_pad {
-            let pad = pads.into_iter().flatten().fold(fallback(&keys), merged);
+            let pad = pads.into_iter().flatten().fold(kb_mouse, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
             self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
             return events;
@@ -538,7 +600,7 @@ impl State {
         for (slot, pad) in pads.into_iter().enumerate() {
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
-        let fallback = (!any_pad).then(|| Value::Pad(fallback(&keys)));
+        let fallback = (!any_pad).then_some(Value::Pad(kb_mouse));
         self.update(devices, FALLBACK, fallback, now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
@@ -1231,6 +1293,8 @@ mod host {
     pub(super) struct Host {
         empty_until: [Option<Instant>; PADS],
         mouse: MouseState,
+        mouse_smooth: (f32, f32),
+        mouse_pad: PadState,
         /// The input snapshot for this poll and the HID connection owning each slot.
         pads: [Option<PadState>; PADS],
         hid_slots: [Option<u64>; PADS],
@@ -1254,7 +1318,11 @@ mod host {
 
     impl Source for Host {
         fn mouse(&mut self) -> Option<MouseState> {
-            let delta = crate::modules::lifecycle::captured_mouse_delta()?;
+            let Some(delta) = crate::modules::lifecycle::captured_mouse_delta() else {
+                self.mouse_smooth = (0.0, 0.0);
+                self.mouse_pad = PadState::default();
+                return None;
+            };
             let menu_open = victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed);
             let buttons = if menu_open {
                 0
@@ -1263,7 +1331,18 @@ mod host {
                     // SAFETY: virtual-key state query.
                     .fold(0, |bits, (i, vk)| bits | ((unsafe { GetAsyncKeyState(vk) } < 0) as u32) << i)
             };
+            self.mouse_pad = super::mouse_to_pad(
+                &mut self.mouse_smooth,
+                delta,
+                buttons,
+                super::mouse_sensitivity(),
+                menu_open,
+            );
             Some(super::apply_mouse_sample(&mut self.mouse, delta, buttons, menu_open))
+        }
+
+        fn mouse_pad(&mut self) -> PadState {
+            self.mouse_pad
         }
         fn pad(&mut self, slot: usize) -> Option<PadState> {
             // XInput first; HID PS5 pads take the slots XInput leaves free (`VICTORY_DUALSENSE`: 0 off, 1 both).
@@ -1801,6 +1880,39 @@ mod tests {
         release(r);
         // A keyboard reading is no gamepad reading.
         assert_eq!(current(hub, GAMEPAD_KIND, KEYBOARD), Err(READING_NOT_FOUND));
+    }
+
+    #[test]
+    fn gta_pc_controls_map_to_expected_gamepad_actions() {
+        // W + Left Shift = Sprint (left stick up + L3/LEFT_STICK)
+        let sprint = fallback(&[key(b'W'), key(0xA0)]);
+        assert_eq!(sprint.left_y, 1.0);
+        assert_ne!(sprint.buttons & LEFT_STICK, 0);
+        assert_eq!(sprint.buttons & A, 0);
+        // Space = Jump (A), F = Enter Car (Y), R = Reload (X), M = Map (VIEW), LCtrl = Crouch (B)
+        assert_ne!(fallback(&[key(0x20)]).buttons & A, 0);
+        assert_ne!(fallback(&[key(b'F')]).buttons & Y, 0);
+        assert_ne!(fallback(&[key(b'R')]).buttons & X, 0);
+        assert_ne!(fallback(&[key(b'M')]).buttons & VIEW, 0);
+        assert_ne!(fallback(&[key(0xA2)]).buttons & B, 0);
+        // Tab = Weapon Wheel (LB), Q = Cover (RB), E = Interact (Right)
+        assert_ne!(fallback(&[key(0x09)]).buttons & LEFT_SHOULDER, 0);
+        assert_ne!(fallback(&[key(b'Q')]).buttons & RIGHT_SHOULDER, 0);
+        assert_ne!(fallback(&[key(b'E')]).buttons & RIGHT, 0);
+    }
+
+    #[test]
+    fn mouse_motion_and_clicks_drive_gamepad_camera_and_triggers() {
+        let mut smooth = (0.0, 0.0);
+        // Move right (+20) and up (-10), holding LMB (shoot/RT) and RMB (aim/LT)
+        let pad = mouse_to_pad(&mut smooth, (20, -10), 0b011, 0.032, false);
+        assert!(pad.right_x > 0.5 && pad.right_y > 0.25);
+        assert_eq!(pad.right_trigger, 1.0);
+        assert_eq!(pad.left_trigger, 1.0);
+        // Opening F1 menu zeroes camera and triggers immediately
+        let paused = mouse_to_pad(&mut smooth, (50, 50), 0b111, 0.032, true);
+        assert_eq!(paused, PadState::default());
+        assert_eq!(smooth, (0.0, 0.0));
     }
 
     #[test]

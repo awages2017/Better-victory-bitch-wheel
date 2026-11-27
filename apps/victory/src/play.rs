@@ -47,9 +47,13 @@ const SETTINGS: &[(&str, &str)] = &[
     // Shader writes into big write-combined copies stay on the card
     ("VICTORY_WC_NO_BACK", "1"),
     ("VICTORY_WC_NO_BACK_MIN_KB", "1024"),
+    // Keep the 174 MB 32-bit constants/skinning heap in place
+    ("VICTORY_PORT_CONSTANTS", "1"),
+    // Track mouse by default for immediate camera look
+    ("VICTORY_MOUSE_CAPTURE", "1"),
     // The title's page-mapping copies kept without Windows views
     ("VICTORY_SOFT_VIEWS", "copies"),
-    // Textures
+    // Textures (sharp full mips)
     ("VICTORY_TEXTURE_POOL", "1"),
     ("VICTORY_RIPE_BLOCKS", "0"),
     ("VICTORY_TEXTURE_NO_WAIT", "1"),
@@ -67,10 +71,15 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_SPANS_QUICK", "1"),
     ("VICTORY_SYNC_FINE", "1"),
     ("VICTORY_HEAP_SYNC_AT_SUBMIT", "1"),
-    // Light without the title's ray tracing
-    ("VICTORY_AMBIENT", "0.8"),
+    // Light without the title's ray tracing (natural ambient + minimum interior floor)
+    ("VICTORY_AMBIENT", "1.0"),
+    ("VICTORY_AMBIENT_FLOOR", "0.08"),
+    ("VICTORY_AMBIENT_SHADE", "0.5,0.4"),
     ("VICTORY_AMBIENT_AIR", "1.5"),
     ("VICTORY_AMBIENT_SPECULAR", "1"),
+    // DLSS 4 Transformer model + NVIDIA Reflex Low Latency with Boost
+    ("VICTORY_DLSS_PRESET", "k"),
+    ("VICTORY_REFLEX", "boost"),
     // Pixel programs keep the console's early depth test
     ("VICTORY_EARLY_DEPTH", "1"),
     // Left out: the decal heap's defragmentation and the heat-haze pass
@@ -116,8 +125,8 @@ pub(crate) struct Play {
     /// Frame generation not made ready at the start.
     #[arg(long)]
     no_framegen_ready: bool,
-    /// Frames a second at most (30: the title's own rate; 1000: no cap).
-    #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    /// Frames a second at most (30: the title's own rate; 60: default cap; 1000: no cap).
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u32).range(1..=1000))]
     fps: u32,
     /// Add or override a switch, as often as needed: `--set VICTORY_X=1`.
     #[arg(long = "set", value_name = "NAME=VALUE")]

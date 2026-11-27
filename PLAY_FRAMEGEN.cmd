@@ -1,8 +1,8 @@
 @echo off
-rem One-click GTA VI on VIctory-NVIDIA (DLSS + frame generation). ASCII only.
-rem   PLAY_FRAMEGEN.cmd          menu
-rem   PLAY_FRAMEGEN.cmd 1..6     start that mode directly
-rem   PLAY_FRAMEGEN.cmd check    only show paths and what is ready
+rem Interactive GTA VI launcher on VIctory-NVIDIA: pick Profile, DLSS level, and Frame Gen separately.
+rem   PLAY_FRAMEGEN.cmd          interactive 3-step menu
+rem   PLAY_FRAMEGEN.cmd check    show paths and readiness
+rem   PLAY_FRAMEGEN.cmd warm     pre-warm DXIL shaders and NVIDIA pipelines only
 setlocal
 set "PS1=%~dp0scripts\play-gta6-framegen.ps1"
 set "PSH=powershell"
@@ -17,28 +17,60 @@ if /i "%~1"=="check" (
   pause
   exit /b 0
 )
-set "PICK=%~1"
-if not "%PICK%"=="" goto :run
+if /i "%~1"=="warm" (
+  %PSH% -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -WarmOnly
+  pause
+  exit /b %errorlevel%
+)
 
-echo ================================================
-echo   GTA VI - VIctory-NVIDIA, DLSS + frame generation
-echo   (RTX 50: frame generation 4x automatically)
-echo ================================================
-echo   1. Series X 1440p + DLSS Quality + frame gen   (recommended)
-echo   2. Series X 1440p + DLSS Quality, no frame gen
-echo   3. Series S + DLSS Quality + frame gen         (faster, softer)
-echo   4. Series X 1440p + DLSS Performance + frame gen
-echo   5. EXTREME Series S: DLSS Performance + frame gen + big pools + High priority
-echo   6. EXTREME Series X: 1440p DLSS Performance + frame gen + big pools + High priority
+echo ============================================================
+echo   GTA VI - VIctory-NVIDIA  ^(DLSS 4 + Frame Generation^)
+echo   Controls: Mouse=Look/Aim/Shoot ^| F8=Release ^| F=Car ^| Space=Jump ^| Shift=Sprint
+echo ============================================================
+echo.
+echo [Step 1/3] Choose Console Profile:
+echo   1. Series X 1080p-to-1440p          ^(Recommended for 8 GB VRAM - sharp shaders^)
+echo   2. Series X 1440p                   ^(Native 1440p - 12 GB+ VRAM^)
+echo   3. Series X EXTREME 1440p           ^(Native 1440p + High priority^)
+echo   4. Series S                         ^(Lightweight^)
+echo   5. Series S EXTREME                 ^(Lightweight + High priority^)
+echo   W. Pre-warm shaders and NVIDIA pipelines now
 echo   Q. Quit
 echo.
-choice /c 123456Q /n /m "Choose 1-6 or Q: "
+choice /c 12345WQ /n /m "Profile [1-5, W, Q]: "
 if errorlevel 7 goto :end
-if errorlevel 6 (set "PICK=6") else if errorlevel 5 (set "PICK=5") else if errorlevel 4 (set "PICK=4") else if errorlevel 3 (set "PICK=3") else if errorlevel 2 (set "PICK=2") else (set "PICK=1")
+if errorlevel 6 (
+  echo.
+  %PSH% -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -WarmOnly
+  goto :end
+)
+if errorlevel 5 (set "PROFILE=series-s-extreme") else if errorlevel 4 (set "PROFILE=series-s") else if errorlevel 3 (set "PROFILE=series-x-extreme") else if errorlevel 2 (set "PROFILE=series-x-1440") else (set "PROFILE=series-x-1080")
+
+echo.
+echo [Step 2/3] Choose DLSS 4 Level ^(Preset K^):
+echo   1. Quality                          ^(Sharpest upscaled^)
+echo   2. Balanced                         ^(Recommended balance^)
+echo   3. Performance                      ^(Highest FPS^)
+echo   4. DLAA                             ^(Native resolution + DLSS AA^)
+echo   5. Off                              ^(Title's own upscaler^)
+echo.
+choice /c 12345 /n /m "DLSS [1-5]: "
+if errorlevel 5 (set "DLSS=off") else if errorlevel 4 (set "DLSS=dlaa") else if errorlevel 3 (set "DLSS=performance") else if errorlevel 2 (set "DLSS=balanced") else (set "DLSS=quality")
+
+echo.
+echo [Step 3/3] Choose Frame Generation ^(ALL multipliers work on RTX 40!^):
+echo   0. Off
+echo   2. 2x                               ^(NVIDIA DLSS Frame Gen on RTX 40/50^)
+echo   3. 3x                               ^(TRUE 3x on RTX 40 via GPU Optical-Flow + DLSS 4^)
+echo   4. 4x                               ^(TRUE 4x on RTX 40 via GPU Optical-Flow + DLSS 4^)
+echo   6. 6x                               ^(TRUE 6x on RTX 40 via GPU Optical-Flow + DLSS 4^)
+echo.
+choice /c 02346 /n /m "Frame Gen [0/2/3/4/6]: "
+if errorlevel 5 (set "FG=6") else if errorlevel 4 (set "FG=4") else if errorlevel 3 (set "FG=3") else if errorlevel 2 (set "FG=2") else (set "FG=0")
 
 :run
 echo.
-%PSH% -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Mode %PICK%
+%PSH% -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Profile %PROFILE% -Dlss %DLSS% -FrameGenX %FG%
 
 :end
 echo.

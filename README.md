@@ -1,6 +1,78 @@
-# VIctory on NVIDIA
+# betterVIctory-Nvidia
+
+An enhanced fork of [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) (built on [foxhound](https://github.com/readmet3xt-lab/foxhound) and [Marvisak/VIctory](https://github.com/Marvisak/VIctory)) focused on **higher FPS on 8 GB VRAM / 16 GB RAM NVIDIA laptops**, **3x / 4x / 6x Multi-Frame Generation on RTX 40 cards**, **NVIDIA Reflex Low Latency + Boost**, **lit interiors**, **pre-warmed shaders**, and **native GTA PC mouse & keyboard controls out of the box**.
+
+> **This repository contains no game files, code, assets, or NVIDIA binaries.** You must supply your own legally obtained Xbox Series v1.0.2.1 dump and fetch NVIDIA's official Streamline/DLSS files directly from NVIDIA via `Get-NVIDIA-DLSS.cmd`. See [docs/asset-policy.md](docs/asset-policy.md).
+
+> [!WARNING]
+> **Stability & Freeze Notice:** This compatibility layer is experimental and **the game may freeze or stutter**—especially on 8 GB VRAM / 16 GB RAM systems during heavy open-world streaming, dense draw-call spikes (8,500–11,000+ draws/frame), or when the title discovers new uncompiled pipelines. Pre-warming shaders & pipelines (`PLAY_FRAMEGEN.cmd warm`) reduces freezes significantly, but freezes can still occur.
+
+---
+
+## What `betterVIctory-Nvidia` Does Better
+
+1. **True 3x / 4x / 6x Multi-Frame Generation on RTX 40 (and any D3D12 GPU) (`crates/victory-gpu/src/mfg.rs`)**
+   - NVIDIA's Streamline DLSS-G driver caps RTX 40 cards at 2x and reserves ~1.5–2 GB of VRAM.
+   - `2x` still uses official **NVIDIA Streamline DLSS Frame Generation**.
+   - `3x`, `4x`, and `6x` on RTX 40 automatically keep **official NVIDIA DLSS 4 Super Resolution (Preset K)** active while running our pure-D3D12 HLSL SM 5.1 **GPU Optical-Flow Multi-Frame Generator** (coarse-to-fine block matching with sub-pixel refinement, bidirectional occlusion-aware warping, and static-HUD lock so text/minimap/reticle stay sharp) in strict chronological order—using only **~40 MB of VRAM** (freeing ~1.5–2 GB for sharper textures on 8 GB cards) and switchable **live** via `F1`.
+2. **NVIDIA Reflex Low Latency + Boost Everywhere (`crates/victory-gpu/src/streamline.rs`)**
+   - Decoupled `sl.reflex.dll` + `sl.pcl.dll` from Streamline DLSS-G so **NVIDIA Reflex Low Latency + Boost (`mode=2`) + `slReflexSleep` + PCL latency markers** run across **all** modes—including 3x/4x/6x GPU Optical-Flow MFG and Frame Gen Off (`VICTORY_REFLEX=boost`, configurable in `F1`).
+   - Capped MFG intermediate-frame pacing overhead to `≤ 2.5 ms` total so multi-frame generation does not stall the submitting thread or add pacing lag.
+3. **Native GTA PC Mouse & Keyboard Controls by Default (`crates/victory-hle/src/modules/gameinput.rs`, `lifecycle.rs`)**
+   - **360° mouse capture ON by default** with smoothed mouse-to-camera look, **Left Click = Shoot / Gas**, **Right Click = Aim / Brake**, **Middle Click = Look Behind**, `F8` or `Alt+Tab` to release cursor, and **250 Hz (`4 ms`)** low-latency input polling.
+   - Native GTA PC bindings mapped cleanly: `W/A/S/D` Move, `W + Shift` Sprint (`L3`), `Space` Jump / Handbrake (`A`), `F` Enter/Exit Car (`Y`), `R` Reload (`X`), `Left Ctrl` Crouch (`B`), `M` Map (`View`), `Tab` Weapon Wheel (`LB`), `Q` Cover (`RB`), `E` Interact (`D-Pad Right`), `Esc` Pause Menu.
+4. **Fixed Pitch-Black Interiors (`crates/victory-gpu/src/ambient.rs`)**
+   - Upstream multiplicative `VICTORY_AMBIENT` left unlit interiors completely black (`0.0 * level = 0.0`) when ray tracing is off.
+   - Added a minimum diffuse ambient floor (`VICTORY_AMBIENT_FLOOR=0.08`, tunable in `F1` as `INTERIOR LIGHT FLOOR`) with depth-based crease shading so interiors are clearly lit without washing out bright outdoor scenes.
+5. **Lower CPU Overhead & Sharper Defaults for 8 GB GPUs (`scripts/play-foxhound.ps1`, `apps/victory/src/play.rs`)**
+   - Enabled `VICTORY_PORT_CONSTANTS=1` by default (maps the title's 174 MB 32-bit constants/skinning heap in place via `OpenExistingHeapFromAddress1`), cutting submitting-thread work from ~78.5 ms down to ~45–53 ms on hybrid laptop CPUs.
+   - Balanced worker pools (`THIN=8, UNDER=6, LAND=4`) for 16–20 thread hybrid CPUs to stop oversubscribing P-cores.
+   - Enabled **DLSS 4 Transformer (`Preset K`)**, full sharp texture mips (`VICTORY_LEVELS_ON_DEMAND=0`), and higher texture budget headroom (`VICTORY_TEXTURE_ROOM_PERCENT=88`).
+6. **Separated 3-Step Launcher + Automatic Shader/Pipeline Pre-Warming (`PLAY_FRAMEGEN.cmd`)**
+   - Pick **Console Profile** (`Series X 1080p→1440p`, `Series X 1440p`, `Series X EXTREME`, `Series S`, `Series S EXTREME`), **DLSS 4 Level** (`Quality`, `Balanced`, `Performance`, `DLAA`, `Off`), and **Frame Gen** (`Off`, `2x`, `3x`, `4x`, `6x`) independently.
+   - Automatically pre-warms DXIL shaders (`victory.exe shaders`, 25,760 shaders) and used NVIDIA pipelines (`victory.exe warm --used`, 2,235+ pipelines) before launching, or run `PLAY_FRAMEGEN.cmd warm` anytime.
+
+---
+
+## Real Measured Numbers on Limited Laptop Hardware
+
+Tested on a constrained laptop (**far below** upstream's 32–64 GB RAM / RTX 4070 SUPER–5070 desktop spec):
+
+- **CPU**: 13th Gen Intel Core i7-13650HX (20 logical threads, hybrid P+E cores)
+- **RAM**: **16 GB** (15.7 GB usable)
+- **GPU**: **NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM, ~7.2 GB WDDM budget)**
+- **OS**: Windows 11 (HAGS on), NVIDIA Streamline `v2.14.16`, DLSS 4 Preset K, Reflex `mode=2` (Low Latency + Boost)
+
+| Scenario (Series X 2560×1440, DLSS 4 Balanced, Reflex Boost) | Draws/frame | Base Rendered FPS | Frame Time | Displayed w/ 3x MFG | Displayed w/ 4x MFG | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| Stock upstream baseline (before `PORT_CONSTANTS` / pre-warm) | ~2,000+ | ~12 fps | ~78.5 ms submit | — | — | Severe 100 ms–7 s live shader/pipeline freezes; 132k VRAM-full hits |
+| Menus / light views (`betterVIctory-Nvidia`) | 247–906 | **26.9–31.4 fps** | 31.9–37.2 ms | **80–94 fps** | **108–125 fps** | Smooth; Reflex Boost active (`sleep=true`) |
+| Interiors / normal gameplay (`betterVIctory-Nvidia`) | 1,618–1,863 | **17.0–18.9 fps** | 52.9–58.8 ms | **51–57 fps** | **68–75 fps** | Lit interiors (`AMBIENT_FLOOR=0.08`), sharp textures, 19.5 ms GPU |
+| Dense open-world streets (`betterVIctory-Nvidia`) | 5,561–11,242 | **5.8–9.7 fps** | 103–174 ms | **17–29 fps** | **23–39 fps** | Heavy draw-call & 8 GB VRAM pressure |
+| Heavy streaming / transition spikes | 8,646–9,704 | **1.5–2.6 fps** | 384–656 ms | — | — | **Temporary freezes/hitches still happen on 8 GB VRAM / 16 GB RAM** |
+
+> **Pre-warm measurement on this laptop**: `25,760` DXIL shaders translated in `186 s` (once), and `2,235` NVIDIA GPU pipelines compiled ahead of time in `159 s` (previously up to `7,005 ms` freeze per uncached pipeline during gameplay).
+
+---
 
 ## Quick start: how to run it
+
+1. Clone this repository and place the path to your own dump folder (containing `game_scarlett_master.exe`) on the first line of `game_dir.txt` (git-ignored/excluded).
+2. Run `.\Get-NVIDIA-DLSS.cmd` once to fetch NVIDIA's official Streamline `v2.14.16` DLLs (~70 MB) directly from NVIDIA's GitHub.
+3. Run `.\PLAY_FRAMEGEN.cmd` and pick your **Profile → DLSS 4 level → Frame Gen multiplier** (or press `W` first to pre-warm shaders & pipelines).
+
+**In the game**
+- **`F1`**: Settings menu (DLSS, Frame Gen `0/2x/3x/4x/5x/6x` live, Reflex, Interior Light Floor, etc.)
+- **`F3`**: Live stats overlay (FPS, FG FPS, draws, GPU/CPU/VRAM/RAM)
+- **`F8`** / **`Alt+Tab`**: Release or re-lock mouse cursor
+
+---
+
+## Upstream Base (`trustno1-coder/VIctory-NVIDIA`)
+
+Everything below documents the upstream [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) base that this fork builds on:
+
+### Quick start (upstream)
 
 **The easy way: one file, nothing to build**
 

@@ -9,10 +9,14 @@
 #        3 Series S + DLSS Quality + frame generation 2x (faster, softer)
 #        4 Series X 1440p + DLSS Performance + frame generation 2x
 param(
-    [ValidateSet('1', '2', '3', '4', '5', '6')][string]$Mode = '1',
+    [ValidateSet('series-x-1080', 'series-x-1440', 'series-x-extreme', 'series-s', 'series-s-extreme')][string]$Profile = 'series-x-1080',
+    [ValidateSet('quality', 'balanced', 'performance', 'dlaa', 'off')][string]$Dlss = 'balanced',
+    [ValidateSet(0, 2, 3, 4, 5, 6)][int]$FrameGenX = 2,
     [string]$GameDir = '',
     [switch]$Check,
-    [switch]$NoBackup
+    [switch]$NoBackup,
+    [switch]$WarmOnly,
+    [switch]$SkipWarm
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -43,14 +47,23 @@ if (-not (Test-GameDir $GameDir)) {
 }
 $gameExe = Join-Path $GameDir 'game_scarlett_master.exe'
 
-switch ($Mode) {
-    '1' { $opts = @{ FrameGen = $true }; $what = 'Series X 2560x1440, DLSS Quality, frame generation 2x' }
-    '2' { $opts = @{}; $what = 'Series X 2560x1440, DLSS Quality, no frame generation' }
-    '3' { $opts = @{ SeriesS = $true; FrameGen = $true }; $what = 'Series S, DLSS Quality, frame generation 2x' }
-    '4' { $opts = @{ Dlss = 'performance'; FrameGen = $true }; $what = 'Series X 2560x1440, DLSS Performance, frame generation 2x' }
-    '5' { $opts = @{ SeriesS = $true; Dlss = 'performance'; FrameGen = $true; Fps = 1000 }; $what = 'EXTREME: Series S, DLSS Performance, frame generation 2x, no cap, big pools, High priority' }
-    '6' { $opts = @{ Dlss = 'performance'; FrameGen = $true; Fps = 1000 }; $what = 'EXTREME: Series X 2560x1440, DLSS Performance, frame generation 2x, no cap, big pools, High priority' }
+$extreme = $Profile -in @('series-x-extreme', 'series-s-extreme', 'series-x-1080')
+$opts = @{ Dlss = $Dlss; Fps = 60 }
+switch ($Profile) {
+    'series-x-1080'    { $opts.Res = '1080to1440'; $profileLabel = 'Series X 1080p->1440p (High priority)' }
+    'series-x-1440'    { $opts.Res = '1440';       $profileLabel = 'Series X 2560x1440' }
+    'series-x-extreme' { $opts.Res = '1440';       $profileLabel = 'Series X EXTREME 2560x1440 (High priority)' }
+    'series-s'         { $opts.SeriesS = $true;    $profileLabel = 'Series S' }
+    'series-s-extreme' { $opts.SeriesS = $true;    $profileLabel = 'Series S EXTREME (High priority)' }
 }
+if ($FrameGenX -ge 2) {
+    $opts.FrameGen = $true
+    $opts.FrameGenX = $FrameGenX
+    $fgLabel = if ($FrameGenX -ge 3 -or $Dlss -eq 'off') { "Multi-Frame Gen ${FrameGenX}x (GPU Optical-Flow)" } else { "DLSS Frame Gen ${FrameGenX}x" }
+} else {
+    $fgLabel = 'Frame Gen Off'
+}
+$what = "$profileLabel | DLSS 4: $Dlss | $fgLabel"
 $sl = Join-Path $repo 'nvidia-sdk\Streamline\bin\x64'
 $victory = Join-Path $repo 'target\release\victory.exe'
 $hags = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name HwSchMode -ErrorAction SilentlyContinue).HwSchMode
@@ -67,7 +80,7 @@ $hagsText = if ($hags -eq 2) {
 if ($Check) {
     Write-Host "repo:    $repo"
     Write-Host "game:    $gameExe"
-    Write-Host "mode:    $Mode ($what)"
+    Write-Host "setup:   $what"
     Write-Host "DLSS:    $(if (Test-Path (Join-Path $sl 'sl.interposer.dll')) { 'present' } else { 'not yet (downloaded at first start)' })"
     Write-Host "built:   $(if (Test-Path $victory) { 'yes' } else { 'no (built at first start)' })"
     Write-Host "HAGS:    $hagsText"
@@ -104,33 +117,60 @@ if (-not (Test-Path (Join-Path $sl 'sl.interposer.dll'))) {
 }
 if ($hagsOff) { Write-Host 'Hardware-accelerated GPU scheduling is off: frame generation will not work until it is on.' }
 
-# 4. Start (play-foxhound.ps1 builds target\release\victory.exe the first time).
+# 4. Pre-warm shaders & known NVIDIA pipelines so gameplay doesn't hitch on first sight.
+if ((Test-Path $victory) -and -not $SkipWarm) {
+    $cacheRoot = Join-Path $env:LOCALAPPDATA 'victory\cache'
+    $shaderDone = Join-Path $cacheRoot 'shaders\.prewarmed-v1'
+    if ($WarmOnly -or -not (Test-Path $shaderDone)) {
+        Write-Host 'Pre-warming DXIL shader cache (once, takes ~1-2 min) ...'
+        $shaderTargets = @()
+        foreach ($f in @('shaders.rpf', 'XboxBvhBuilder.dll', 'amd_fidelityfx_upscaler_xbox.dll', 'game_scarlett_master.exe')) {
+            $fp = Join-Path $GameDir $f
+            if (Test-Path $fp) { $shaderTargets += $fp }
+        }
+        $env:VICTORY_GAME_DIR = $GameDir
+        & $victory shaders --jobs 12 @shaderTargets
+        if ($LASTEXITCODE -eq 0) {
+            New-Item -ItemType Directory -Force (Split-Path $shaderDone) | Out-Null
+            Set-Content -Path $shaderDone -Value (Get-Date -Format 'o')
+        }
+    }
+    $earlyBook = Join-Path $cacheRoot 'pipelines\early-pipelines.txt'
+    if (Test-Path $earlyBook) {
+        Write-Host 'Pre-warming used NVIDIA GPU pipelines (only new ones since last run) ...'
+        & $victory warm --used --jobs 6
+    }
+    if ($WarmOnly) {
+        Write-Host 'Pre-warm complete.'
+        exit 0
+    }
+}
+
+# 5. Start (play-foxhound.ps1 builds target\release\victory.exe the first time).
 if (-not (Test-Path $victory)) { Write-Host 'First start: building the layer, a few minutes ...' }
 Write-Host "Starting GTA VI: $what"
-Write-Host 'In the game: F1 settings menu, F3 stats panel. Keep this window open while playing.'
+Write-Host 'Controls: Mouse=Look | WASD=Move | Shift=Sprint | Space=Jump | F=Enter Car | R=Reload | Tab=Weapons | Q=Cover | E=Interact | Ctrl=Crouch'
+Write-Host 'In the game: F1 settings menu, F3 stats panel, Alt+Tab releases mouse. Keep this window open while playing.'
 $env:VICTORY_GAME_DIR = $GameDir
 $ErrorActionPreference = 'Continue'
-# foxhound reads these but play-foxhound.ps1 does not set them: AnyXboxX's worker pools for 16/24+ logical CPUs
-# (measured on an RTX 4070 SUPER: heavy scenes +22-29 %) and Vice-Tay's placed order. GTA6_NO_TUNE=1: leave them out.
+# Balanced worker pools: avoid oversubscribing hybrid P/E laptop CPUs (16-23 threads) so the submitting thread stays fast.
 $cpus = [Environment]::ProcessorCount
 $more = @{ VICTORY_PLACED_ORDER = '1' }
 if ($cpus -ge 24) { $more.VICTORY_THIN_THREADS = '12'; $more.VICTORY_UNDER_THREADS = '8'; $more.VICTORY_LAND_THREADS = '8' }
-elseif ($cpus -ge 16) { $more.VICTORY_THIN_THREADS = '12'; $more.VICTORY_UNDER_THREADS = '8'; $more.VICTORY_LAND_THREADS = '6' }
-# Extreme: the landing pool sat full at 8 (x6.1-6.6 of 8 in AnyXboxX's heavy scenes), one more pipeline worker.
-if (($Mode -in @('5', '6')) -and $cpus -ge 24) { $more.VICTORY_LAND_THREADS = '12'; $more.VICTORY_PIPELINE_WORKERS = '4' }
+elseif ($cpus -ge 16) { $more.VICTORY_THIN_THREADS = '8'; $more.VICTORY_UNDER_THREADS = '6'; $more.VICTORY_LAND_THREADS = '4' }
+# Extreme: extra landing/pipeline workers on 24+ thread desktops.
+if ($extreme -and $cpus -ge 24) { $more.VICTORY_LAND_THREADS = '12'; $more.VICTORY_PIPELINE_WORKERS = '4' }
 if ($env:GTA6_NO_TUNE -eq '1') { $more = @{}; Write-Host 'GTA6_NO_TUNE=1: foxhound defaults (no pool or placed-order tuning).' }
 else { Write-Host ("Tuning for {0} logical CPUs: {1}" -f $cpus, (($more.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')) }
 $opts.More = $more
-# RTX 50 cards do multi frame generation: 4x there (the layer asks the driver and gives no more than it does).
-# GTA6_FRAMEGEN_X=2..6 overrides. RTX 40 stays at 2x.
+# Respect the user's chosen FrameGenX (2..6); driver caps RTX 40 to 2x automatically.
 $gpuName = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA' } | Select-Object -First 1).Name
 if ($opts.FrameGen) {
     if ($env:GTA6_FRAMEGEN_X -match '^[2-6]$') { $opts.FrameGenX = [int]$env:GTA6_FRAMEGEN_X }
-    elseif ($gpuName -match 'RTX\s*50\d\d') { $opts.FrameGenX = 4 }
     $fgx = if ($opts.FrameGenX) { $opts.FrameGenX } else { 2 }
-    Write-Host ('GPU: {0}; frame generation {1}x' -f $gpuName, $fgx)
+    Write-Host ('GPU: {0}; requested frame generation {1}x' -f $gpuName, $fgx)
 }
-if ($Mode -in @('5', '6')) {
+if ($extreme) {
     # Raise the game to High priority once it is up (the submitting thread is the limit).
     $null = Start-Job -ArgumentList $repo -ScriptBlock {
         param($r)

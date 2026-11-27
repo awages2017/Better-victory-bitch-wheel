@@ -31,9 +31,9 @@ param(
     # Frame generation is made ready at every start with Streamline, on or off, so that the F1 menu switches it
     # and changes its amount while playing. -NoFrameGenReady: only with -FrameGen, as before.
     [switch]$NoFrameGenReady,
-    # Frames begin every 1/Fps s whatever the title asks (it asks 1/30). 1000, the default: no cap, a frame
-    # begins as soon as the last is done. 30: the title's own rate.
-    [ValidateRange(1, 1000)][int]$Fps = 1000,
+    # Frames begin every 1/Fps s whatever the title asks (it asks 1/30). 60: locked to 60 fps by default;
+    # 1000: no cap, a frame begins as soon as the last is done. 30: the title's own rate.
+    [ValidateRange(1, 1000)][int]$Fps = 60,
     [hashtable]$More = @{}
 )
 $repo = Split-Path $PSScriptRoot -Parent
@@ -65,9 +65,13 @@ $settings = @{
     VICTORY_UPLOAD_AHEAD = '1'; VICTORY_SHOW_AFTER = '1'; VICTORY_MAP_THREADS = '1'
     # Shader writes into big write-combined copies stay on the card (-5 ms a frame)
     VICTORY_WC_NO_BACK = '1'; VICTORY_WC_NO_BACK_MIN_KB = '1024'
+    # Port #1: keep the 174 MB 32-bit constants/skinning heap in place (cuts submitting-thread refresh & copy overhead)
+    VICTORY_PORT_CONSTANTS = '1'
+    # Mouse tracked by default so camera look works immediately (Alt+Tab or F1 releases)
+    VICTORY_MOUSE_CAPTURE = '1'
     # The title's page-mapping copies kept without Windows views (no cutscene freezes at scene cuts)
     VICTORY_SOFT_VIEWS = 'copies'
-    # Textures: pool with no blocks made ahead, 16 ms a pass, no catch-up, levels not on demand (sharp)
+    # Textures: sharp full mips (levels-on-demand off), 16 ms staging pass
     VICTORY_TEXTURE_POOL = '1'; VICTORY_RIPE_BLOCKS = '0'; VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_TEXTURE_CATCHUP = '0'
     VICTORY_TEXTURE_STAGE_MS = '16'; VICTORY_LEVELS_ON_DEMAND = '0'
     VICTORY_PRELUDE_UPLOADS = '1'; VICTORY_SHOW_NEW_LATER = '1'; VICTORY_POOL_SMALL = '0'; VICTORY_TABLED_REREAD = '1'
@@ -75,8 +79,10 @@ $settings = @{
     # Descriptor heaps' records
     VICTORY_HEAP_SYNC_FIRST = '1'; VICTORY_SYNC_IN_PLACE = '1'; VICTORY_SPANS_QUICK = '1'; VICTORY_SYNC_FINE = '1'
     VICTORY_HEAP_SYNC_AT_SUBMIT = '1'
-    # Light without the title's ray tracing: an estimate of indirect light and of reflections
-    VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
+    # Light without the title's ray tracing: natural ambient + minimum interior floor so indoors never crush to black
+    VICTORY_AMBIENT = '1.0'; VICTORY_AMBIENT_FLOOR = '0.08'; VICTORY_AMBIENT_SHADE = '0.5,0.4'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
+    # DLSS 4 Transformer model (Preset K) + NVIDIA Reflex Low Latency with Boost
+    VICTORY_DLSS_PRESET = 'k'; VICTORY_REFLEX = 'boost'
     # Pixel programs keep the console's early depth test
     VICTORY_EARLY_DEPTH = '1'
     # Left out: the decal heap's defragmentation (5.6 ms of GPU a frame) and the heat-haze pass (smeared blocks)
@@ -88,21 +94,33 @@ if (-not $SeriesS) {
     if ($Res -eq '1440') { $settings.VICTORY_NATIVE_1440P = '1' }
     elseif ($Res -eq '1080to1440') { $settings.VICTORY_RENDER_1080P = '1' }
 }
+$gpuName = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA' } | Select-Object -First 1).Name
+$isRtx50 = $gpuName -match 'RTX\s*50\d\d'
+$useOpticalFlowMfg = $FrameGen -and (($timesWanted -ge 3 -and -not $isRtx50) -or $Dlss -eq 'off')
+
 if ($Dlss -ne 'off') {
     # NVIDIA's files: where VICTORY_STREAMLINE_DIR says, else where Get-NVIDIA-DLSS.cmd puts them.
     $sl = if ($env:VICTORY_STREAMLINE_DIR) { $env:VICTORY_STREAMLINE_DIR } else { Join-Path $repo 'nvidia-sdk\Streamline\bin\x64' }
     if (Test-Path (Join-Path $sl 'sl.interposer.dll')) {
         $settings.VICTORY_DLSS = '1'; $settings.VICTORY_DLSS_MODE = $Dlss; $settings.VICTORY_STREAMLINE_DIR = $sl
-        if ($FrameGen) { $settings.VICTORY_FRAMEGEN = '1'; $settings.VICTORY_FRAMEGEN_X = [string]$timesWanted }
-        elseif (-not $NoFrameGenReady) { $settings.VICTORY_FRAMEGEN = '1'; $settings.VICTORY_FRAMEGEN_X = '0' }   # ready, off
-        # Frame generation takes 1.5 to 2 GB of the card's memory, which the layer otherwise fills with textures up
-        # to nine tenths of its budget (on a 12 GB card it then ran out: no generated frames). On from the start, it
-        # is left a fifth of the budget; ready but off, a little less is held back.
-        if ($settings.VICTORY_FRAMEGEN -eq '1') { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '80' } else { '86' } }
+        if ($useOpticalFlowMfg) {
+            # Bypass RTX 40's 2x Streamline driver cap with our pure-D3D12 GPU Optical-Flow MFG (3x/4x/6x),
+            # keeping NVIDIA DLSS 4 Super Resolution active and saving ~1.5-2 GB VRAM!
+            $settings.VICTORY_MFG_X = [string]$timesWanted
+            Write-Host "GPU Optical-Flow Multi-Frame Gen ${timesWanted}x active (with NVIDIA DLSS 4 Super Resolution, ~40 MB VRAM)"
+        } elseif ($FrameGen) {
+            $settings.VICTORY_FRAMEGEN = '1'; $settings.VICTORY_FRAMEGEN_X = [string]$timesWanted
+        } elseif (-not $NoFrameGenReady) {
+            $settings.VICTORY_FRAMEGEN = '1'; $settings.VICTORY_FRAMEGEN_X = '0'   # ready, off
+        }
+        if ($settings.VICTORY_FRAMEGEN -eq '1') { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '88' } else { '90' } }
     } else {
-        Write-Host "No NVIDIA files in ${sl}: running without DLSS and frame generation. Get-NVIDIA-DLSS.cmd in the"
-        Write-Host "repository folder fetches them from NVIDIA once (about 70 MB); VICTORY_STREAMLINE_DIR names another folder."
+        Write-Host "No NVIDIA files in ${sl}: running without DLSS. Get-NVIDIA-DLSS.cmd in the repository folder fetches them."
+        if ($FrameGen) { $settings.VICTORY_MFG_X = [string]$timesWanted }
     }
+} elseif ($useOpticalFlowMfg) {
+    $settings.VICTORY_MFG_X = [string]$timesWanted
+    Write-Host "GPU Optical-Flow Multi-Frame Gen ${timesWanted}x active (DLSS off)"
 }
 if ($fpsWanted -gt 0) { $settings.VICTORY_FRAME_INTERVAL_US = [string][int][math]::Round(1000000 / $fpsWanted) }
 foreach ($k in $menu.Keys) {
@@ -116,7 +134,7 @@ $console = if ($SeriesS) { 'series-s' } else { 'series-x' }
 $settings.VICTORY_MENU_CONSOLE = $console
 $settings.VICTORY_MENU_RES = $Res
 $settings.VICTORY_MENU_DLSS = if ($settings.VICTORY_DLSS -eq '1') { $Dlss } else { 'off' }
-$settings.VICTORY_MENU_FRAMEGEN = if ($settings.VICTORY_FRAMEGEN -eq '1') { [string]$settings.VICTORY_FRAMEGEN_X } else { '0' }
+$settings.VICTORY_MENU_FRAMEGEN = if ($settings.VICTORY_MFG_X) { [string]$settings.VICTORY_MFG_X } elseif ($settings.VICTORY_FRAMEGEN -eq '1') { [string]$settings.VICTORY_FRAMEGEN_X } else { '0' }
 $settings.VICTORY_MENU_FPS = [string]$fpsWanted
 $settings.VICTORY_MENU_FILE = $menuFile
 $settings.VICTORY_MENU_PLAY = $MyInvocation.MyCommand.Path

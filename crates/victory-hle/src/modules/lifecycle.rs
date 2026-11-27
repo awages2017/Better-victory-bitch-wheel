@@ -192,7 +192,10 @@ pub(super) fn captured_mouse_delta() -> Option<(i64, i64)> {
         let mut point = POINT::default();
         if wm::GetCursorPos(&mut point) == 0 { state.reference = None; return None; }
         let point = (point.x, point.y);
-        let warp = std::env::var_os("VICTORY_MOUSE_WARP").is_some_and(|v| v == "1");
+        let menu_open = victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+        // Warp back to center by default while captured (unless VICTORY_MOUSE_WARP=0)
+        // so camera rotation never stops at the window edges.
+        let warp = !menu_open && std::env::var_os("VICTORY_MOUSE_WARP").is_none_or(|v| v != "0");
         let warped = (warp && wm::SetCursorPos(state.center.0, state.center.1) != 0)
             .then_some(state.center);
         Some(mouse_motion(&mut state.reference, point, warped))
@@ -367,7 +370,11 @@ extern "system" fn window_proc(
     match message {
         wm::WM_KILLFOCUS | wm::WM_NCDESTROY => capture_mouse(hwnd, false),
         wm::WM_ACTIVATE => capture_mouse(hwnd, wparam & 0xffff != wm::WA_INACTIVE as usize),
-        wm::WM_SETFOCUS | wm::WM_MOVE | wm::WM_SIZE => capture_mouse(hwnd, true),
+        wm::WM_SETFOCUS | wm::WM_MOVE | wm::WM_SIZE | wm::WM_LBUTTONDOWN => capture_mouse(hwnd, true),
+        wm::WM_KEYDOWN if wparam == 0x77 /* VK_F8 */ => {
+            let captured = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner()).window != 0;
+            capture_mouse(hwnd, !captured);
+        }
         _ => {}
     }
     // A user close (close button, Alt+F4, window or taskbar menu); a

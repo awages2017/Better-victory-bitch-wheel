@@ -9232,6 +9232,8 @@ struct Presenter {
     hwnd: HWND,
     meter: Meter,
     composer: Option<crate::compose::Composer>,
+    /// Pure-D3D12 GPU optical-flow multi-frame generator (3x/4x/6x on any GPU).
+    mfg: Option<crate::mfg::Mfg>,
     /// The numbers panel (F3), in every build.
     panel: panel::Panel,
     /// The F1 settings menu.
@@ -9702,7 +9704,7 @@ impl Meter {
         }
         let Some(caption) = &self.caption else { return };
         // With frame generation showing more frames than are rendered, both rates.
-        let text = match crate::streamline::shown_per_frame() {
+        let text = match crate::streamline::shown_per_frame().max(crate::mfg::shown_per_frame()) {
             1 => format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
             per => format!(" | VIctory {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
         };
@@ -9800,15 +9802,17 @@ impl Host {
             settle_now(WHY_SYNC);
             crate::streamline::resizing();
             // SAFETY: no back buffer is held; every submission was waited for.
+            let buf_count = if crate::mfg::wanted() >= 2 { 3 } else { BUFFERS };
             let resized = unsafe {
                 p.swap_chain
-                    .ResizeBuffers(BUFFERS, width, height, format, DXGI_SWAP_CHAIN_FLAG(0))
+                    .ResizeBuffers(buf_count, width, height, format, DXGI_SWAP_CHAIN_FLAG(0))
             };
             match resized {
                 Ok(()) => {
                     if p.format != format {
                         p.composer = None;
                     }
+                    p.mfg = None;
                     (p.width, p.height, p.format) = (width, height, format);
                     tracing::info!(
                         width,
@@ -9971,6 +9975,120 @@ impl Host {
             } else {
                 crate::popwatch::take(&self.device, list, texture)
             };
+            // Pure-D3D12 GPU Optical-Flow Multi-Frame Generation (3x/4x/6x on RTX 40 / any GPU).
+            // Runs only when Streamline DLSS-G is not proxying the swapchain.
+            let mfg_x = if crate::streamline::framegen_live() { 0 } else { crate::mfg::wanted() };
+            if mfg_x >= 2 {
+                let needs_new = p.mfg.as_ref().is_none_or(|m| !m.matches(width, height, format));
+                if needs_new {
+                    p.mfg = crate::mfg::Mfg::new(&self.device, width, height, format)
+                        .inspect_err(|e| tracing::warn!(error = %e, "GPU optical-flow MFG not made"))
+                        .ok();
+                }
+            } else {
+                crate::mfg::Mfg::report_active(1);
+            }
+            if mfg_x >= 2 && p.mfg.is_some() {
+                let mfg = p.mfg.as_mut().unwrap();
+                let had_prev = mfg.has_prev();
+                let delay = mfg.sub_frame_delay(mfg_x);
+                let reflex_tok = crate::streamline::reflex_present_start(frame);
+                // Ingest the clean real frame (before HUD overlays) into history and compute optical flow.
+                list.ResourceBarrier(&[transition(
+                    &back,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )]);
+                mfg.ingest_and_flow(list, &back);
+                if had_prev {
+                    // Chronological order: overwrite current backbuffer with first intermediate t = 1/N.
+                    mfg.record_warp(list, 1.0 / mfg_x as f32);
+                    list.ResourceBarrier(&[transition(
+                        &back,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                    )]);
+                    list.CopyResource(&back, &mfg.out);
+                    mfg.finish_warp_copy(list);
+                } else {
+                    list.ResourceBarrier(&[transition(
+                        &back,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                    )]);
+                }
+                p.panel.draw(self, copy, &back, (width, height), format);
+                p.menu.draw(self, copy, &back, (width, height), format);
+                if composed {
+                    list.ResourceBarrier(&[transition(
+                        &back,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_PRESENT,
+                    )]);
+                } else {
+                    let mut post = Vec::with_capacity(2);
+                    if state != D3D12_RESOURCE_STATE_COPY_SOURCE {
+                        post.push(transition(texture, D3D12_RESOURCE_STATE_COPY_SOURCE, state));
+                    }
+                    post.push(transition(
+                        &back,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_PRESENT,
+                    ));
+                    list.ResourceBarrier(&post);
+                }
+                copy.close();
+                self.execute(&[copy]);
+                #[cfg(feature = "diagnostics")]
+                if let Some((buffer, footprint)) = capture {
+                    crate::capture::save_read_back(frame, &buffer, &footprint);
+                }
+                #[cfg(feature = "diagnostics")]
+                crate::replay::record::present(texture, state);
+                let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
+                drop(back);
+
+                if had_prev {
+                    crate::mfg::Mfg::report_active(mfg_x);
+                    let panel = &mut p.panel;
+                    let menu = &mut p.menu;
+                    let mfg = p.mfg.as_ref().unwrap();
+                    // Remaining intermediate frames k = 2 .. mfg_x (e.g., 0.50, 0.75 for 4x; 2/6..5/6 for 6x)
+                    for k in 2..mfg_x {
+                        std::thread::sleep(delay);
+                        let idx_k = p.swap_chain.GetCurrentBackBufferIndex();
+                        if let Ok(back_k) = p.swap_chain.GetBuffer::<ID3D12Resource>(idx_k) {
+                            let t = k as f32 / mfg_x as f32;
+                            mfg.copy_out_to_back(self, &p.copy, &back_k, t, |cl| {
+                                panel.draw(self, cl, &back_k, (width, height), format);
+                                menu.draw(self, cl, &back_k, (width, height), format);
+                            });
+                            let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
+                        }
+                    }
+                    // Final real frame (t = 1.00) in strict forward chronological order
+                    std::thread::sleep(delay);
+                    let idx_real = p.swap_chain.GetCurrentBackBufferIndex();
+                    if let Ok(back_real) = p.swap_chain.GetBuffer::<ID3D12Resource>(idx_real) {
+                        mfg.copy_curr_to_back_and_finish(self, &p.copy, &back_real, |cl| {
+                            panel.draw(self, cl, &back_real, (width, height), format);
+                            menu.draw(self, cl, &back_real, (width, height), format);
+                        });
+                        let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
+                    }
+                } else {
+                    crate::mfg::Mfg::report_active(1);
+                }
+                crate::streamline::reflex_present_end(frame, reflex_tok);
+                p.panel.frame(p.meter.line_due());
+                p.menu.frame();
+                p.meter.frame(p.hwnd);
+                #[cfg(feature = "diagnostics")]
+                return Some(probe.is_some_and(|b| crate::capture::black(&b)));
+                #[cfg(not(feature = "diagnostics"))]
+                return Some(false);
+            }
+
             p.panel.draw(self, copy, &back, (width, height), format);
             p.menu.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]
@@ -10027,10 +10145,16 @@ impl Host {
                     size: [width, height],
                 },
             );
+            let reflex_tok = if presenting.is_none() {
+                crate::streamline::reflex_present_start(frame)
+            } else {
+                None
+            };
             let called = crate::streamline::present_called(&presenting);
             let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
             crate::streamline::present_returned(called);
             crate::streamline::present_ends(presenting);
+            crate::streamline::reflex_present_end(frame, reflex_tok);
             showing.next("the frame meter");
             p.panel.frame(p.meter.line_due());
             p.menu.frame();
@@ -10074,7 +10198,7 @@ impl Host {
                     Quality: 0,
                 },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: BUFFERS,
+                BufferCount: if crate::mfg::wanted() >= 2 { 3 } else { BUFFERS },
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
                 ..Default::default()
             };
@@ -10120,6 +10244,7 @@ impl Host {
                 hwnd,
                 meter: Meter::new(),
                 composer: None,
+                mfg: None,
                 panel: panel::Panel::new(),
                 menu: menu::Menu::new(),
             })
