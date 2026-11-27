@@ -1770,7 +1770,8 @@ pub(crate) fn room(memory: Option<[u64; 4]>) -> bool {
         // world makes in its first frame ([`targets_room_kept`]) counts as
         // used.
         Some([budget, used, ..]) => {
-            used.saturating_sub(crate::pool::texture_room())
+            under_hard_line(budget, used, hard_percent())
+                && used.saturating_sub(crate::pool::texture_room())
                 .saturating_add(crate::shadow::card_room_kept())
                 .saturating_add(targets_room_kept())
                 < budget / 100 * room_percent()
@@ -1827,6 +1828,59 @@ pub(crate) fn room_lately() -> bool {
     let room = room(crate::host::host().and_then(|h| h.video_memory()));
     LAST.store((tenth << 1) | u64::from(room), Relaxed);
     room
+}
+
+/// The share of the card's budget, in percent, that the card's real use
+/// (empty space in texture blocks included) must stay under for [`room`] to
+/// make more textures picked by index: 97 unless `VICTORY_CARD_HARD_PERCENT`
+/// says another (80 to 100; 0 turns the line off, as before). (507KAZ, from
+/// its cgbj fix f458781.)
+///
+/// [`room`] counts the free space of the texture blocks as room, so that a
+/// texture cut from it costs nothing; but that space is cut up, and textures
+/// that fit none of its gaps take new card memory. On an RTX 4070 (12 GB)
+/// with the card buffers' reservation off (`VICTORY_CARD_RESERVE_BUDGETS=0`),
+/// textures grew to 8.6 GB and the card stood at 11.7 GB of a 10.9 GB budget:
+/// the system moved the rest into the PC's memory and the card's share of a
+/// frame went from about 55 ms to 207. Past this line textures wait.
+#[cfg(any(windows, test))]
+fn hard_percent() -> Option<u64> {
+    static PERCENT: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *PERCENT.get_or_init(|| parse_hard_percent(std::env::var("VICTORY_CARD_HARD_PERCENT").ok().as_deref()))
+}
+
+#[cfg(any(windows, test))]
+fn parse_hard_percent(v: Option<&str>) -> Option<u64> {
+    match v.map(|v| v.trim().parse::<u64>()) {
+        None | Some(Err(_)) => Some(97),
+        Some(Ok(0)) => None,
+        Some(Ok(p)) => Some(p.clamp(80, 100)),
+    }
+}
+
+/// Whether the card's use is under `percent` of its budget (always, without a line).
+#[cfg(any(windows, test))]
+fn under_hard_line(budget: u64, used: u64, percent: Option<u64>) -> bool {
+    percent.is_none_or(|p| u128::from(used) * 100 < u128::from(budget) * u128::from(p))
+}
+
+#[cfg(test)]
+mod hard_line_tests {
+    use super::{parse_hard_percent, under_hard_line};
+
+    #[test]
+    fn the_hard_line_parses_and_holds() {
+        assert_eq!(parse_hard_percent(None), Some(97));
+        assert_eq!(parse_hard_percent(Some("0")), None);
+        assert_eq!(parse_hard_percent(Some("50")), Some(80));
+        assert_eq!(parse_hard_percent(Some("120")), Some(100));
+        assert_eq!(parse_hard_percent(Some("x")), Some(97));
+        // The RTX 4070 run: 11.7 GB used of 10.9.
+        assert!(!under_hard_line(10_900, 11_700, Some(97)));
+        assert!(!under_hard_line(10_900, 10_600, Some(97)));
+        assert!(under_hard_line(10_900, 10_500, Some(97)));
+        assert!(under_hard_line(10_900, 11_700, None));
+    }
 }
 
 /// The share of the card's budget, in percent, up to which host copies of
