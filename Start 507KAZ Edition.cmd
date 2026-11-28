@@ -79,7 +79,7 @@ rem VICTORY_READBACK_POOL=1 (64 MB): buffers for textures read back to the game 
 rem time (100-166 ms a second of making them on main roads, single ones up to 104 ms). 'nopool' turns it off.
 rem VICTORY_WINDOWS_BAR_MB=3072: windows of game memory in the card's memory, written by the CPU through the bus (Resizable BAR,
 rem on here: BAR1 16 GB): no copy of them in RAM, nothing to send or compare each frame. 'nobar' turns it off.
-rem The game's working set: RAM - 7.8 GB (about 8.4 GB on 16 GB; 'oldws' gives RAM - 9 GB: with card windows kept 15 s, 1.9 GB was free at 7.2; memory compression is on here; was RAM - 11.6 GB while the card's shared memory
+rem The game's working set: RAM - 9 GB (about 7.2 GB on 16 GB; 'bigws' RAM - 7.8 GB measured worse: 0.6 GB free, 5,600 pages a second from disk; memory compression is on here; was RAM - 11.6 GB while the card's shared memory
 rem held 5-6 GB of RAM, now 2.5 GB with the BAR windows). 'smallws' gives the earlier ceiling.
 rem VICTORY_SUBMIT_FRAMES=2, VICTORY_SUBMIT_DEPTH=128: the game may record the next frame while ours is still being prepared
 rem and sent (1: it waited about 100 ms a frame at each present on main roads). 'noahead' gives back 1 and 64.
@@ -115,7 +115,7 @@ set "LANE=0"
 set "SPEC=1"
 set "RBPOOL=1"
 set "BAR=3072"
-set "WSGAP=7800"
+set "WSGAP=9000"
 set "AHEAD=2"
 set "DEPTH=128"
 set "WIDE=10"
@@ -168,7 +168,7 @@ for %%a in (%*) do (
   if /i "%%a"=="nobar" set "BAR=0"
   if /i "%%a"=="smallws" set "WSGAP=11624"
   if /i "%%a"=="midws" set "WSGAP=10000"
-  if /i "%%a"=="oldws" set "WSGAP=9000"
+  if /i "%%a"=="bigws" set "WSGAP=7800"
   if /i "%%a"=="noahead" set "AHEAD=1" & set "DEPTH=64"
   if /i "%%a"=="memreport" set "O_BUILD= -Build timeline"
   if /i "%%a"=="nowide" set "WIDE=0" & set "SPIN=0"
