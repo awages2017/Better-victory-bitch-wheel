@@ -666,6 +666,14 @@ fn bury_soon(finished: u64) {
     }
 }
 
+/// Whether nothing of ours has the card read the CPU's side of a copy in the
+/// card's memory: what changed goes up through the submission's own memory
+/// (`send::own`), with neither the up queue nor the check of sends, which
+/// read that side on the card (`crate::shadow` `pageable_sides`).
+pub(crate) fn sides_stay_on_cpu() -> bool {
+    send::own() && !upq::on() && !upcheck::on()
+}
+
 /// Objects [`retire`] dropped at once (no submission was running) and
 /// kept until a running submission finished, since the start.
 static RETIREMENTS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
@@ -5398,7 +5406,7 @@ impl Host {
                         let sides: Vec<_> = dirty.iter().map(|(shadow, _)| shadow.card_sides()).collect();
                         let mut ranges: Vec<upq::Range<'_>> = Vec::new();
                         for ((shadow, rs), side) in dirty.iter().zip(&sides) {
-                            if let Some((staging, _, _)) = side {
+                            if let Some((Some(staging), _, _)) = side {
                                 ranges.extend(rs.iter().map(|&(a, b)| (&shadow.buffer, a as u64, *staging, (b - a) as u64)));
                             }
                         }
@@ -5412,8 +5420,23 @@ impl Host {
                             continue;
                         };
                         if own.is_none() && up.is_none() {
-                            for &(a, b) in ranges {
-                                list.CopyBufferRegion(&shadow.buffer, a as u64, staging, a as u64, (b - a) as u64);
+                            match staging {
+                                Some(staging) => {
+                                    for &(a, b) in ranges {
+                                        list.CopyBufferRegion(&shadow.buffer, a as u64, staging, a as u64, (b - a) as u64);
+                                    }
+                                }
+                                // A pageable side the card cannot read, and no
+                                // memory of the submission's own to send it
+                                // through (none could be made): the card side
+                                // keeps its older bytes for these ranges.
+                                None if !ranges.is_empty() => {
+                                    static SAID: std::sync::Once = std::sync::Once::new();
+                                    SAID.call_once(|| {
+                                        tracing::warn!("a pageable CPU side could not be sent up: no memory of the submission's own")
+                                    });
+                                }
+                                None => {}
                             }
                         }
                         let bytes: u64 = ranges.iter().map(|&(a, b)| (b - a) as u64).sum();
@@ -10636,7 +10659,7 @@ impl Meter {
                     tracing::info!(
                         "host copies in the card's memory: {} copies {} MB, their bytes from before {} MB; per frame: \
                          {:.1} MB sent up in {:.0} ranges, {:.0} pieces compared on the card, {:.0} of them fetched \
-                         ({:.1} MB) with {:.1} more waits for the card ({:.1} ms)",
+                         ({:.1} MB) with {:.1} more waits for the card ({:.1} ms); their CPU sides in pageable memory {} MB (VICTORY_PAGEABLE_SIDES)",
                         card[7],
                         card[8] >> 20,
                         card[9] >> 20,
@@ -10646,7 +10669,8 @@ impl Meter {
                         per_frame(3),
                         per_frame(4) / 1e6,
                         per_frame(5),
-                        per_frame(6) / 1e3
+                        per_frame(6) / 1e3,
+                        crate::shadow::pageable_bytes() >> 20
                     );
                 }
                 tracing::info!(

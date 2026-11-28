@@ -107,13 +107,100 @@ pub(crate) struct Shadow {
     place: Option<(windows::Win32::Graphics::Direct3D12::ID3D12Heap, u64)>,
 }
 
+/// The CPU's side of a copy in the card's memory ([`Card::staging`]).
+enum Side {
+    /// A buffer the card can read (the PC's memory, held in RAM while it
+    /// is resident).
+    Shared(ID3D12Resource),
+    /// Plain memory of the process, which Windows may trim like any other
+    /// ([`pageable_sides`]).
+    Pageable(#[allow(dead_code)] Pageable),
+}
+
+/// Committed memory of ours, given back when dropped.
+struct Pageable {
+    at: usize,
+    len: usize,
+}
+
+// SAFETY: plain memory, its address only.
+unsafe impl Send for Pageable {}
+// SAFETY: as above.
+unsafe impl Sync for Pageable {}
+
+/// Bytes alive in [`Pageable`] sides.
+static PAGEABLE_BYTES: AtomicU64 = AtomicU64::new(0);
+
+impl Pageable {
+    fn new(len: u64) -> Option<(Pageable, *mut u8)> {
+        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
+        let len = usize::try_from(len).ok().filter(|&l| l > 0)?;
+        // SAFETY: a fresh allocation of ours.
+        let at = unsafe { VirtualAlloc(std::ptr::null(), len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+        if at.is_null() {
+            return None;
+        }
+        PAGEABLE_BYTES.fetch_add(len as u64, Ordering::Relaxed);
+        Some((Pageable { at: at as usize, len }, at.cast()))
+    }
+}
+
+impl Drop for Pageable {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+        // SAFETY: ours, allocated whole by `new`, used by nobody now (its
+        // copy is being dropped).
+        unsafe { VirtualFree(self.at as *mut _, 0, MEM_RELEASE) };
+        PAGEABLE_BYTES.fetch_sub(self.len as u64, Ordering::Relaxed);
+    }
+}
+
+/// Whether the CPU's side of a copy in the card's memory is plain pageable
+/// memory (`VICTORY_PAGEABLE_SIDES`, on; `0`: a buffer the card can read, as
+/// before). 507KAZ.
+///
+/// That side was a buffer in the PC's memory the card can read, held in RAM
+/// as long as it is resident: one as large as each copy on the card, 2.7 GB
+/// of the PC's 16 on main roads, 4.4 GB with ray tracing (run of
+/// 2026-11-28), where only some 14% of its pages are looked at in a frame
+/// and about a megabyte changes. With what changed sent up through the
+/// submission's own memory (`crate::host` `send::own`, on), nothing of ours
+/// has the card read it: only the CPU does, so it can be memory Windows
+/// trims when it is not used. Not with the up queue or the check of sends,
+/// which have the card read it.
+fn pageable_sides() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("VICTORY_PAGEABLE_SIDES").is_none_or(|v| v != "0") && crate::host::sides_stay_on_cpu();
+        tracing::info!(on, "the CPU's sides of copies in the card's memory are pageable memory (VICTORY_PAGEABLE_SIDES)");
+        on
+    })
+}
+
+/// The CPU's side for a copy that has a card side: pageable memory where
+/// [`pageable_sides`] says so, else what `shared` makes.
+fn cpu_side(len: u64, shared: impl FnOnce() -> Option<(ID3D12Resource, *mut u8)>) -> Option<(Side, *mut u8)> {
+    if pageable_sides()
+        && let Some((memory, data)) = Pageable::new(len)
+    {
+        return Some((Side::Pageable(memory), data));
+    }
+    let (buffer, data) = shared()?;
+    Some((Side::Shared(buffer), data))
+}
+
+/// Bytes alive in pageable CPU sides ([`pageable_sides`]).
+pub(crate) fn pageable_bytes() -> u64 {
+    PAGEABLE_BYTES.load(Ordering::Relaxed)
+}
+
 /// What a copy in the card's memory ([`cards`]) has beside the buffer
 /// shaders see.
 struct Card {
-    /// The CPU's side, in the PC's memory: what `data` maps. Title memory
-    /// is copied into it as into any copy, and what changed in it goes to
-    /// the card's side before the next submission.
-    staging: ID3D12Resource,
+    /// The CPU's side: what `data` maps. Title memory is copied into it as
+    /// into any copy, and what changed in it goes to the card's side before
+    /// the next submission.
+    staging: Side,
     /// The card side's bytes as they were when the submission's shaders
     /// started, in the card's memory too: made when shader writes are
     /// first declared for the copy, and compared with the card's side, on
@@ -5073,12 +5160,17 @@ impl Shadow {
         self.card.as_ref().map_or_else(Vec::new, |c| c.dirty.lock().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
-    /// Of a copy in the card's memory: the CPU's side (PC memory), the
-    /// card side's bytes from before if made yet, and their size.
-    pub(crate) fn card_sides(&self) -> Option<(&ID3D12Resource, Option<ID3D12Resource>, u64)> {
+    /// Of a copy in the card's memory: the CPU's side as a buffer the card
+    /// can read (`None`: pageable memory, which it cannot), the card side's
+    /// bytes from before if made yet, and their size.
+    pub(crate) fn card_sides(&self) -> Option<(Option<&ID3D12Resource>, Option<ID3D12Resource>, u64)> {
         let card = self.card.as_ref()?;
         let before = card.before.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        Some((&card.staging, before, card.size))
+        let staging = match &card.staging {
+            Side::Shared(buffer) => Some(buffer),
+            Side::Pageable(_) => None,
+        };
+        Some((staging, before, card.size))
     }
 
     /// Shader writes are declared for a copy in the card's memory: makes
@@ -5310,7 +5402,7 @@ impl Shadow {
         let mut shadow = Shadow::new(none(), data, 0, start, len);
         if card {
             shadow.card = Some(Card {
-                staging: none(),
+                staging: Side::Shared(none()),
                 before: Mutex::default(),
                 dirty: Mutex::default(),
                 sent: Mutex::default(),
@@ -5490,7 +5582,7 @@ impl Shadow {
 
 #[cfg(test)]
 mod land_tests {
-    use super::{Card, PIECE, Shadow};
+    use super::{Card, PIECE, Shadow, Side};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -5502,7 +5594,7 @@ mod land_tests {
         unsafe { std::ptr::write_bytes(data, 0, len) };
         let mut shadow = Shadow::new(buffer.clone(), data, 0, title as u64, len as u64);
         shadow.card = Some(Card {
-            staging: buffer,
+            staging: Side::Shared(buffer),
             before: Mutex::default(),
             dirty: Mutex::default(),
             sent: Mutex::default(),
@@ -5910,11 +6002,9 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
             entry.shadow = Some(Arc::new(Shadow::placed(placed, key.0, len, false)));
             return entry.shadow.clone();
         }
-        let (buffer, data) = host()?.title_shared_buffer(size)?;
-        crate::host::name(&buffer, || format!("title buffer {:#x}+{len:#x}", key.0));
         // A big one, with `cards`: shaders get a buffer in the card's own
-        // memory, and the one just made is the CPU's side.
-        let (buffer, card) = match card_for(size) {
+        // memory, and the CPU's side is made beside it ([`cpu_side`]).
+        let (buffer, data, card) = match card_for(size) {
             Some(on_card) => {
                 crate::host::name(&on_card, || format!("title buffer {:#x}+{len:#x} on the card", key.0));
                 tracing::info!(
@@ -5922,8 +6012,9 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
                     len,
                     "a buffer's host copy is in the card's memory"
                 );
+                let (side, data) = cpu_side(size, || host()?.title_shared_buffer(size))?;
                 let card = Card {
-                    staging: buffer,
+                    staging: side,
                     before: Mutex::default(),
                     dirty: Mutex::default(),
                     sent: Mutex::default(),
@@ -5931,9 +6022,13 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
                 me: std::sync::OnceLock::new(),
                     size,
                 };
-                (on_card, Some(card))
+                (on_card, data, Some(card))
             }
-            None => (buffer, None),
+            None => {
+                let (buffer, data) = host()?.title_shared_buffer(size)?;
+                crate::host::name(&buffer, || format!("title buffer {:#x}+{len:#x}", key.0));
+                (buffer, data, None)
+            }
         };
         // SAFETY: a live buffer.
         let gpu = unsafe { buffer.GetGPUVirtualAddress() };
@@ -6139,20 +6234,27 @@ pub(crate) fn by_address(start: u64, len: u64) -> Option<Arc<Shadow>> {
         mb.unwrap_or(4096) << 20
     });
     let room = host.video_memory().is_none_or(|[budget, used, ..]| used + len < budget / 100 * 97);
-    let (staging, data) = host.shared_buffer(len)?;
     let on_card = if room && USED.fetch_add(len, Ordering::Relaxed) + len <= most {
         host.uav_buffer(len)
     } else {
         None
     };
-    let buffer = match on_card {
+    // On the card, the CPU's side may be pageable memory ([`cpu_side`]); in
+    // the PC's memory, shaders see a shared buffer and the CPU's side is
+    // another, as before.
+    let ((staging, data), buffer) = match on_card {
         Some(buffer) => {
             BY_ADDRESS_CARD_BYTES.fetch_add(len, Ordering::Relaxed);
-            buffer
+            (cpu_side(len, || host.shared_buffer(len))?, buffer)
         }
-        None => host.shared_buffer(len)?.0,
+        None => {
+            let (side, data) = host.shared_buffer(len)?;
+            ((Side::Shared(side), data), host.shared_buffer(len)?.0)
+        }
     };
-    crate::host::name(&staging, || format!("title memory {start:#x}+{len:#x} by address, the CPU's side"));
+    if let Side::Shared(side) = &staging {
+        crate::host::name(side, || format!("title memory {start:#x}+{len:#x} by address, the CPU's side"));
+    }
     crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x} by address"));
     // (Counted down with the windows' on the card when it goes.)
     WINDOW_CARD_BYTES.fetch_add(len, Ordering::Relaxed);
@@ -6259,15 +6361,14 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
         map.insert((start, len), shadow.clone());
         return Some(shadow);
     }
-    let (buffer, data) = host()?.shared_buffer(len)?;
-    crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}"));
     // With room for windows on the card (`window_card_most`): shaders get a
-    // buffer there, and the one just made is the CPU's side.
-    let (buffer, card) = match window_card_for(len) {
+    // buffer there, and the CPU's side is made beside it ([`cpu_side`]).
+    let (buffer, data, card) = match window_card_for(len) {
         Some(on_card) => {
             crate::host::name(&on_card, || format!("title memory {start:#x}+{len:#x} on the card"));
+            let (side, data) = cpu_side(len, || host()?.shared_buffer(len))?;
             let card = Card {
-                staging: buffer,
+                staging: side,
                 before: Mutex::default(),
                 dirty: Mutex::default(),
                 sent: Mutex::default(),
@@ -6275,9 +6376,13 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
                 me: std::sync::OnceLock::new(),
                 size: len,
             };
-            (on_card, Some(card))
+            (on_card, data, Some(card))
         }
-        None => (buffer, None),
+        None => {
+            let (buffer, data) = host()?.shared_buffer(len)?;
+            crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}"));
+            (buffer, data, None)
+        }
     };
     // SAFETY: a live buffer.
     let gpu = unsafe { buffer.GetGPUVirtualAddress() };
