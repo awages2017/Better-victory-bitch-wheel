@@ -21,15 +21,16 @@ Next: raising the frame rate (the emulator's copying to and from the card takes 
 
 - **Faces bake right:** bake textures get the card's memory up to the 97% line (`VICTORY_BAKE_ROOM`), no more faces of static or black faces.
 - **No card overflow:** textures stop at 97% of the card's real use (`VICTORY_CARD_HARD_PERCENT`), the fix for the slowdowns and crashes on a full 12 GB card.
-- **Lit rooms without ray tracing:** a floor of bounce light, a share of each room's own light (`VICTORY_AMBIENT_FLOOR`).
+- **Lit rooms without ray tracing:** the light stand-in now finds the scene's depth (it had never run in Vice-Tay: rooms took the sky's light, blue-white floors and a white haze indoors), with deeper contact shadows under furniture and in corners (`VICTORY_AMBIENT_SHADE`). An optional floor of bounce light is there too (`VICTORY_AMBIENT_FLOOR`).
+- **Reflections indoors without the sky:** rays that find nothing take the room's light along the reflected direction instead of the sky's (`VICTORY_AMBIENT_SPECULAR`, from trustno1-coder/VIctory-NVIDIA): no more sky-blue floors or glowing eyes indoors; water keeps the sky.
 - **Clean reflections:** rays miss cleanly while no ray-tracing structures are built (`VICTORY_RAYS_MISS`), no more garbage blocks and magenta.
 - **Water without dark blocks:** the two tiled water-light programs skipped on 32-lane cards (found by trustno1-coder/VIctory-NVIDIA).
-- **A smaller stats panel:** `VICTORY_PANEL_SIZE` (percent).
+- **A small stats bar:** two lines of fps, frame time, 1% low, the card's load and memory, and the game's RAM (`VICTORY_PANEL_COMPACT=1`; F3 hides it), in every build. The plain build (no diagnostics feature) runs about 20% faster. The full panel's size: `VICTORY_PANEL_SIZE` (percent).
 - **PS4 controllers:** DualShock 4 pads (USB and Bluetooth) play exactly like a DualSense (`VICTORY_DUALSHOCK4=0` turns them off).
 - **Keyboard and mouse like GTA on PC** (`VICTORY_KBM_GTA=1`, from Belobug's build): the mouse locks into the game window by itself and looks around with the cursor hidden (Esc or P frees it, a click or the menu key again locks it, F2 or `` ` `` toggles it, `VICTORY_MOUSE_AUTOLOCK=0` leaves it to F2); left/right click are the triggers (throttle and brake in vehicles); W A S D move; in the Tab weapon wheel the mouse points, the scroll wheel turns one slot a notch and a left click picks.
 - **The card's time per pipeline** (`VICTORY_PASS_TIMES=1`) and the names of dropped indirect calls, for finding what to fix next.
 
-To play: build from source (`cargo build --profile diag -p victory`), put the full path of your own dump's `game_scarlett_master.exe` in a `game-path.txt` next to `Start 507KAZ Edition.cmd`, and start that (its options are listed at its top: `nopad`, `walk`, `dlss`, `window` and more). No game files are included or provided.
+To play: build from source (`cargo build --profile diag -p victory`), put the full path of your own dump's `game_scarlett_master.exe` in a `game-path.txt` next to `Start 507KAZ Edition.cmd`, and start that (its options are listed at its top: `nopad`, `bigpanel`, `softshade`, `oldlight`, `skyreflect`, `dlss`, `window` and more). No game files are included or provided.
 
 ---
 
