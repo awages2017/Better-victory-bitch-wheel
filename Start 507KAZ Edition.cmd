@@ -88,7 +88,7 @@ rem VICTORY_WIDE_THREADS=10, VICTORY_WIDE_SPIN=100: 10 helper threads (was 6 at 
 rem fills and texture updates, kept awake 100 us for the next job instead of a 50 us+ wake-up. 'nowide' gives back 6 and 0.
 rem sample: where the submitting and relay threads spend their time, 1000 times a second, into logs\sample.txt (normal build).
 rem VICTORY_TITLE_FAST_CORES=1: the game's own threads are asked to run on the i9's P-cores, as ours are (they were left
-rem to Windows, which can put them on the E-cores). 'notitlefast' turns it off.
+rem to Windows, which can put them on the E-cores). Off: no faster in the test (27 Nov); 'titlefast' turns it on.
 rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
 setlocal
@@ -110,7 +110,7 @@ set "AHEAD=2"
 set "DEPTH=128"
 set "WIDE=10"
 set "SPIN=100"
-set "TFAST=1"
+set "TFAST=0"
 set "MISS="
 set "ACTIVATE=1"
 set "RESOLVE=0"
@@ -153,7 +153,7 @@ for %%a in (%*) do (
   if /i "%%a"=="noahead" set "AHEAD=1" & set "DEPTH=64"
   if /i "%%a"=="memreport" set "O_BUILD= -Build timeline"
   if /i "%%a"=="nowide" set "WIDE=0" & set "SPIN=0"
-  if /i "%%a"=="notitlefast" set "TFAST=0"
+  if /i "%%a"=="titlefast" set "TFAST=1"
   if /i "%%a"=="sample" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt';"
   if /i "%%a"=="nolane" set "LANE=0"
 )
