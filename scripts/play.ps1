@@ -31,7 +31,7 @@ param(
     [ValidateSet('quality', 'balanced', 'performance')][string]$Dlss,
     [ValidateSet('quality', 'balanced', 'performance')][string]$Fsr4K,
     [ValidateSet('quality', 'balanced', 'performance')][string]$Dlss4K,
-    [ValidateSet('diag', 'release')][string]$Build = 'diag',
+    [ValidateSet('diag', 'release', 'timeline')][string]$Build = 'diag',
     [ValidateSet('auto', '7900xtx', '4070', '4090', 'laptop')][string]$Machine = 'auto',
     [hashtable]$More = @{}
 )
