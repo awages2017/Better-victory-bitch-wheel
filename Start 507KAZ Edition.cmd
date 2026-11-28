@@ -152,7 +152,7 @@ for %%a in (%*) do (
   if /i "%%a"=="rt" set "O_RT= -RayTracing"
   if /i "%%a"=="more" set "WSMB=6144"
   if /i "%%a"=="times" set "TIMES=1"
-  if /i "%%a"=="timeline" set "O_BUILD= -Build timeline" & set "O_TL= VICTORY_TIMELINE='150+180+210+240+270,4,%~dp0logs\timeline.json';"
+  if /i "%%a"=="timeline" set "O_BUILD= -Build timeline" & set "O_TL= VICTORY_TIMELINE='80+95+110+125+140,4,%~dp0logs\timeline.json';"
   if /i "%%a"=="waterlight" set "O_SKIP= VICTORY_SKIP_PIPELINES='02384a60fda6f2d0,731a39171b568298'; VICTORY_EARLY_DEPTH='1';"
   if /i "%%a"=="bigwin" set "WINKB=4096" & set "WINTAILS=0"
   if /i "%%a"=="record" set "RECORD=%~dp0captures" & set "INPLACE=0"
