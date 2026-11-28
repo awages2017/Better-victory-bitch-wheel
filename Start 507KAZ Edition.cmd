@@ -73,7 +73,7 @@ rem The diffuse light stand-in now finds its depth (it never ran before 27 Nov e
 rem VICTORY_AMBIENT=0.8, no floor, creases on; 'oldlight' sets the earlier 1.6 / floor 0.6 / no creases.
 rem VICTORY_AMBIENT_SHADE=1.8,1.2: deeper and wider contact shadows (strength, metres) under furniture and in corners
 rem of the light stand-in; 'softshade' gives the lighter 1,0.6.
-rem timeline: the diagnostics build (target\timeline) records three frames each at 2.5, 3.5 and 4.5 minutes into
+rem timeline: the diagnostics build (target\timeline) records three frames each at 100, 125 and 150 seconds into
 rem logs\timeline*.json/.txt: every thread's work and waits, for finding what holds the frame up. Slower while it runs.
 rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
@@ -114,7 +114,7 @@ for %%a in (%*) do (
   if /i "%%a"=="rt" set "O_RT= -RayTracing"
   if /i "%%a"=="more" set "WSMB=6144"
   if /i "%%a"=="times" set "TIMES=1"
-  if /i "%%a"=="timeline" set "O_BUILD= -Build timeline" & set "O_TL= VICTORY_TIMELINE='150+210+270,3,%~dp0logs\timeline.json';"
+  if /i "%%a"=="timeline" set "O_BUILD= -Build timeline" & set "O_TL= VICTORY_TIMELINE='100+125+150,3,%~dp0logs\timeline.json';"
   if /i "%%a"=="waterlight" set "O_SKIP= VICTORY_SKIP_PIPELINES='02384a60fda6f2d0,731a39171b568298'; VICTORY_EARLY_DEPTH='1';"
   if /i "%%a"=="bigwin" set "WINKB=4096" & set "WINTAILS=0"
   if /i "%%a"=="record" set "RECORD=%~dp0captures" & set "INPLACE=0"
