@@ -104,7 +104,7 @@ for %%a in (%*) do (
   if /i "%%a"=="dlss" set "O_DLSS= -Dlss quality"
   if /i "%%a"=="window" set "O_WIN= -Windowed"
   if /i "%%a"=="brighter" set "FLOOR=1.0"
-  if /i "%%a"=="shade" set "SHADE=1.8,1.2"
+  if /i "%%a"=="softshade" set "SHADE=1,0.6"
   if /i "%%a"=="oldlight" set "AMB=1.6" & set "FLOOR=0.6" & set "SHADE=0,0.6"
   if /i "%%a"=="fast" set "RESERVE=1"
   if /i "%%a"=="rt" set "O_RT= -RayTracing"
