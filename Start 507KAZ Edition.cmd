@@ -139,6 +139,8 @@ set "WSMB="
 set "TIMES=0"
 set "O_TL="
 set "O_SAMPLE="
+set "O_RT="
+set "O_PANEL= -NoPanel"
 set "O_FG= -FrameGen"
 set "O_FGDIR= VICTORY_FFX_FG_DIR='%~dp0..\ffx-build\fg';"
 set "BAR=2048"
@@ -159,6 +161,7 @@ for %%a in (%*) do (
   if /i "%%a"=="oldlight" set "AMB=1.6" & set "FLOOR=0.6" & set "SHADE=0,0.6"
   if /i "%%a"=="fast" set "RESERVE=1"
   if /i "%%a"=="rt" set "O_RT= -RayTracing"
+  if /i "%%a"=="fps" set "O_PANEL="
   if /i "%%a"=="more" set "WSMB=6144"
   if /i "%%a"=="times" set "TIMES=1"
   if /i "%%a"=="timeline" set "O_BUILD= -Build timeline" & set "O_TL= VICTORY_TIMELINE='80+95+110+125+140,4,%~dp0logs\timeline.json';"
@@ -199,7 +202,7 @@ if not defined FGDIR if exist "%~dp0..\ffx-build\fg\amd_fidelityfx_loader_dx12.d
 if defined O_FG if not defined FGDIR echo Frame generation is OFF: its DLLs are not in "%~dp0ffx\fg". Get ProjectKAZ-extras.zip from the GitHub Releases page and unzip it into this folder.
 if defined O_FG if not defined FGDIR (set "O_FG=" & set "O_FGDIR=" & set "BAR=3072")
 if defined O_FG set "O_FGDIR= VICTORY_FFX_FG_DIR='%FGDIR%';"
-set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%%O_BUILD%%O_FG%"
+set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%%O_BUILD%%O_FG%%O_PANEL%"
 if not exist logs mkdir logs
 for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%t"
 echo Starting 507KAZ Edition; log: "%~dp0logs\run-%STAMP%.log"

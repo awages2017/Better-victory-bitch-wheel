@@ -51,7 +51,7 @@ Tested on an **RTX 4070 (12 GB), i9-13900KF and a single 16 GB stick of DDR5** (
 | **Ray Traced** | The game's own ray-traced lighting: shadowed skin, lit interiors, console look. Heavier on RAM and fps |
 | **Frame generation** | AMD FSR 3 frame generation, built from source, on or off |
 
-Build it once: `powershell -File launcher\build.ps1`. It uses the C# compiler that ships with Windows, nothing is downloaded, and it lands next to the start script. In game, a small frame-rate tag in the launcher's colors shows the frames you actually see.
+Build it once: `powershell -File launcher\build.ps1`. It uses the C# compiler that ships with Windows, nothing is downloaded, and it lands next to the start script. No overlay in game by default (the `fps` option of the start script shows a small frame-rate tag).
 
 ## 🔬 What we found
 

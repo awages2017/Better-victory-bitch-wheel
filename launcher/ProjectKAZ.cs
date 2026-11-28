@@ -266,7 +266,8 @@ namespace ProjectKaz
             Controls.Add(hero);
             Controls.Add(side);
             Controls.Add(bar);
-            Pick(settings.Mode);
+            // Always opens in Performance: Ray Traced runs only when picked, for that launch.
+            Pick(Mode.Performance);
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ReleaseCapture();
