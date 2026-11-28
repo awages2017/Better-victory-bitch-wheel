@@ -156,7 +156,7 @@ for %%a in (%*) do (
   if /i "%%a"=="memreport" set "O_BUILD= -Build timeline"
   if /i "%%a"=="nowide" set "WIDE=0" & set "SPIN=0"
   if /i "%%a"=="titlefast" set "TFAST=1"
-  if /i "%%a"=="framegen" set "O_FG= -FrameGen" & set "O_FGDIR= VICTORY_FFX_FG_DIR='%~dp0..\ffx-build\fg';"
+  if /i "%%a"=="framegen" set "O_FG= -FrameGen" & set "BAR=2048" & set "O_FGDIR= VICTORY_FFX_FG_DIR='%~dp0..\ffx-build\fg';"
   if /i "%%a"=="sample" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt';"
   if /i "%%a"=="nolane" set "LANE=0"
 )
