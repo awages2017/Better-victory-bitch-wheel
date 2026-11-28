@@ -275,6 +275,30 @@ fn ask(what: &str, from: u32) {
     tracing::info!(what, fast = fast.len(), of, "the thread is kept on the fast cores (VICTORY_FAST_CORES=0: not)");
 }
 
+/// Whether the threads the submitting thread waits for run at above normal
+/// priority (`VICTORY_HELPER_PRIORITY=1`; off unless exactly `1`). They are
+/// the threads that spread its work (`shadow::workers`, the pools of `land`),
+/// the one that makes the heaps' records and the one that passes over the
+/// heap's views beside the lists.
+///
+/// Ported from trustno1-coder/VIctory-NVIDIA 002cf4a, 80c70b7 (Indy2l); there
+/// 8.6 -> 9.6 fps on an i5-12400F with an RTX 3060 (six cores, where the
+/// title's threads kept every core busy). Off by default here.
+fn helpers_raised() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_HELPER_PRIORITY").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// Raises the calling helper thread to above normal priority when
+/// [`helpers_raised`]; otherwise does nothing.
+pub(crate) fn raise_helper_priority() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
+    if helpers_raised() {
+        // SAFETY: our own thread.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
