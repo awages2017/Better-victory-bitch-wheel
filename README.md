@@ -17,10 +17,11 @@
 
 > **507KAZ's edition of Vice-Tay.** Everything below the line is Vice-Tay's own README: all credit for the engine goes to its authors and the projects it builds on (`docs/credits.md`). No game files are included or provided. You run your own dump.
 
-| | |
-|:---:|:---:|
-| ![Ray traced daylight](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/01-ray-traced-daylight.webp) | ![Night headlights](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/04-night-headlights.webp) |
-| **☀️ The game's own ray tracing, on PC** | **🌙 Night, performance mode: 20 fps** |
+| ![Ray traced street](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/01-ray-traced-street.webp) | ![Indoor store](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/02-indoor-store.webp) | ![Night street](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/03-night-street.webp) |
+|:---:|:---:|:---:|
+| **☀️ Ray tracing ON** · 14.3 fps | **🏬 Performance mode** · 21.5 fps | **🌙 Performance mode** · 17.2 fps |
+
+<sub>The lower frame rate is the cost of ray tracing (the game's own lighting). Performance mode leaves it off. Frame generation roughly doubles what you see in either mode.</sub>
 
 ## 🎮 Playability: 88%
 
