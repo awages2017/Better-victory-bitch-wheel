@@ -3,7 +3,7 @@
 //! The timeline says which of our spans a frame waits for; it does not say
 //! which functions inside them take the time. About a thousand times a
 //! second a thread of its own suspends each thread asked for, reads where it
-//! is and unwinds three callers, and resumes it. Every ten seconds the counts
+//! is and unwinds nine callers, and resumes it. Every ten seconds the counts
 //! go to `<file>`: one line a place, most first: the count, the thread's
 //! name, then each frame as `victory+<offset>` (the program, at its preferred
 //! base) or `<module>+<offset>`. The offsets are named afterwards from the
@@ -24,7 +24,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, ResumeThread, SuspendThread};
 
 /// Frames kept a sample: where it is and three callers.
-const DEPTH: usize = 4;
+const DEPTH: usize = 10;
 
 struct Watched {
     name: &'static str,
@@ -67,12 +67,15 @@ fn start() {
     STARTED.call_once(|| {
         let _ = std::thread::Builder::new().name("victory-sampler".into()).spawn(|| {
             let mut last_write = std::time::Instant::now();
+            // Made here, once: nothing may take the heap's lock while a thread is
+            // suspended, which may hold it (the first version froze the game so).
+            let mut context: Box<Aligned> = Box::new(Aligned(unsafe { std::mem::zeroed() }));
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(1));
                 let watched: Vec<(usize, &'static str)> =
                     WATCHED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|w| (w.handle, w.name)).collect();
                 for (i, (handle, _)) in watched.iter().enumerate() {
-                    if let Some(frames) = sample(*handle as HANDLE) {
+                    if let Some(frames) = sample(*handle as HANDLE, &mut context) {
                         let mut counts = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
                         let counts = counts.get_or_insert_with(Counts::default);
                         *counts.by_place.entry((i, frames)).or_default() += 1;
@@ -90,20 +93,21 @@ fn start() {
     });
 }
 
-/// Where the thread is, and three callers (0 where the unwind stopped).
-fn sample(thread: HANDLE) -> Option<[usize; DEPTH]> {
+/// Where the thread is, and nine callers (0 where the unwind stopped).
+fn sample(thread: HANDLE, context: &mut Aligned) -> Option<[usize; DEPTH]> {
     // SAFETY: a handle of ours; the thread is resumed below whatever happens.
     if unsafe { SuspendThread(thread) } == u32::MAX {
         return None;
     }
-    let mut context: Box<Aligned> = Box::new(Aligned(unsafe { std::mem::zeroed() }));
+    // Nothing below allocates or takes a lock of ours until the resume.
+    context.0 = unsafe { std::mem::zeroed() };
     context.0.ContextFlags = CONTEXT_CONTROL_AMD64 | CONTEXT_INTEGER_AMD64;
     // SAFETY: an aligned CONTEXT of ours for a suspended thread.
     let got = unsafe { GetThreadContext(thread, &mut context.0) } != 0;
     let mut frames = [0usize; DEPTH];
     if got {
         let c = &mut context.0;
-        for frame in frames.iter_mut() {
+        for (depth, frame) in frames.iter_mut().enumerate() {
             let pc = c.Rip;
             if pc == 0 {
                 break;
@@ -113,6 +117,11 @@ fn sample(thread: HANDLE) -> Option<[usize; DEPTH]> {
             // SAFETY: looks up the unwind data of the code at `pc`.
             let entry = unsafe { RtlLookupFunctionEntry(pc, &mut base, std::ptr::null_mut()) };
             if entry.is_null() {
+                // Only where it was stopped can code without unwind data be
+                // taken for a leaf; deeper, a guess could read anywhere.
+                if depth > 0 {
+                    break;
+                }
                 // A leaf: the return address is at the top of the stack.
                 // SAFETY: the suspended thread's own stack, in this process.
                 c.Rip = unsafe { *(c.Rsp as *const u64) };
