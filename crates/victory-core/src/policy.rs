@@ -11,10 +11,16 @@ use std::path::{Component, Path, PathBuf};
 /// Marker file at the root of the source tree.
 pub const ROOT_MARKER: &str = ".victory-root";
 
-/// The source tree this binary was compiled from.
+/// The source tree this binary was compiled from: `VICTORY_COMPILED_ROOT` at
+/// build time if set (a build to share leaves the builder's folders out of the
+/// binary), else where this crate was compiled.
 fn compiled_workspace_root() -> PathBuf {
-    // crates/victory-core -> workspace root
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    const GIVEN: Option<&str> = option_env!("VICTORY_COMPILED_ROOT");
+    match GIVEN {
+        Some(root) => PathBuf::from(root),
+        // crates/victory-core -> workspace root
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
