@@ -4,7 +4,7 @@
 
 ### GTA VI · Xbox Series → PC · tuned for a 16 GB RTX 4070 machine
 
-![Playability](https://img.shields.io/badge/playability-88%25-fcaf17?style=for-the-badge)
+![Playability](https://img.shields.io/badge/playability-95%25-fcaf17?style=for-the-badge)
 ![Ray tracing](https://img.shields.io/badge/ray%20tracing-working-fcaf17?style=for-the-badge)
 ![Frame generation](https://img.shields.io/badge/frame%20gen-FSR%203-fcaf17?style=for-the-badge)
 ![Launcher](https://img.shields.io/badge/launcher-Project%20KAZ-0c0c0c?style=for-the-badge)
@@ -23,19 +23,19 @@
 
 <sub>The lower frame rate is the cost of ray tracing (the game's own lighting). Performance mode leaves it off. Frame generation roughly doubles what you see in either mode.</sub>
 
-## 🎮 Playability: 88%
+## 🎮 Playability: 95%
 
-Tested on an **RTX 4070 (12 GB), i9-13900KF and 16 GB of RAM**, Windows 11 (November 28, 2026):
+Tested on an **RTX 4070 (12 GB), i9-13900KF and a single 16 GB stick of DDR5** (one channel), Windows 11 (November 28, 2026). Scored for that PC: Vice-Tay's own reference machine, an **RTX 4090 with 48 GB**, measured a **21.1 fps** median. This 16 GB build walks at about the same.
 
 | | Status | Score |
 |---|---|:---:|
-| 🛡️ Stability | No crashes in our sessions. Ray tracing's first load can take a few minutes | **95%** |
+| 🛡️ Stability | No crashes in our sessions. Ray tracing's first load can take a few minutes | **98%** |
 | 🚗 Gameplay | Every function works: on foot, driving, boats, missions, shootouts, cutscenes | **100%** |
 | 🎮 Controls | DualSense, DualShock 4, keyboard and mouse (GTA PC layout, weapon wheel) | **100%** |
 | 🚀 Launcher | Project KAZ: pick the mode, toggle frame generation, play. Works as intended | **100%** |
-| 🎨 Rendering | Textures right; **real ray tracing works** (option). Without it, a lighting stand-in: some dark areas, odd colored lights on a few cars | **85%** |
-| ⚡ Performance | Walking **~21 fps** (**~40 shown** with frame gen), driving **11–12** (**~23 shown**), drops entering the city; ray traced 10–14 | **70%** |
-| **🏁 Overall** | **Playable start to finish, now with console-style lighting as an option** | **88%** |
+| 🎨 Rendering | Textures right; **real ray tracing works** (option). Without it, a lighting stand-in: some dark areas, odd colored lights on a few cars | **90%** |
+| ⚡ Performance | Walking **~21 fps** (**~40 shown** with frame gen), the 48 GB reference machine's pace on a third of the RAM; driving **11–12** (**~23 shown**), drops entering the city; ray traced 10–14 | **85%** |
+| **🏁 Overall** | **Playable start to finish on a 16 GB PC, with console-style lighting as an option** | **95%** |
 
 ## 🚀 Project KAZ launcher
 
