@@ -9,21 +9,21 @@
 ![Frame generation](https://img.shields.io/badge/frame%20gen-FSR%203-fcaf17?style=for-the-badge)
 ![Launcher](https://img.shields.io/badge/launcher-Project%20KAZ-0c0c0c?style=for-the-badge)
 
-![Project KAZ launcher](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/00-project-kaz-launcher.png)
+### [⬇️ DOWNLOAD THE LAUNCHER + FRAME GENERATION](https://codeberg.org/507kaz/Project-507/releases)
 
-### [⬇️ DOWNLOAD THE LAUNCHER + FRAME GENERATION](https://github.com/507kazz/507KAZ-Edition/releases/latest)
+<sub>`ProjectKAZ-extras.zip` on the Releases page. Binaries live there because this repository holds source only. The launcher can also be built from `launcher\build.ps1`.</sub>
 
-<sub>`ProjectKAZ-extras.zip` on the Releases page (or `ProjectKAZ.exe` alone). Binaries live there because this repository holds source only.</sub>
-
-**[📸 Screenshots](https://github.com/507kazz/507KAZ-Screenshots)** · **[🚀 Launcher](#-project-kaz-launcher)** · **[🔬 Findings](#-what-we-found)** · **[▶️ How to play](#-how-to-play)**
+**[🚀 Launcher](#-project-kaz-launcher)** · **[🔬 Findings](#-what-we-found)** · **[▶️ How to play](#-how-to-play)**
 
 </div>
 
 > **507KAZ's edition of Vice-Tay.** Everything below the line is Vice-Tay's own README: all credit for the engine goes to its authors and the projects it builds on (`docs/credits.md`). No game files are included or provided. You run your own dump.
 
-| ![Ray traced street](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/01-ray-traced-street.webp) | ![Indoor store](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/02-indoor-store.webp) | ![Night street](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/03-night-street.webp) |
-|:---:|:---:|:---:|
-| **☀️ Ray tracing ON** · 14.3 fps | **🏬 Performance mode** · 21.5 fps | **🌙 Performance mode** · 17.2 fps |
+| Mode | Where | Rendered fps |
+|---|---|:---:|
+| ☀️ **Ray tracing ON** | Daylight street | 14.3 |
+| 🏬 **Performance** | Indoors, shop | 21.5 |
+| 🌙 **Performance** | Night street | 17.2 |
 
 <sub>The lower frame rate is the cost of ray tracing (the game's own lighting). Performance mode leaves it off. Frame generation roughly doubles what you see in either mode.</sub>
 
@@ -74,7 +74,7 @@ Tried and **measured worse**, left off but switchable: pageable CPU sides of car
 ## ▶️ How to play
 
 1. Build from source: `cargo build --profile diag -p victory`.
-2. **Download `ProjectKAZ-extras.zip` from the [Releases page](https://github.com/507kazz/507KAZ-Edition/releases/latest)** and unzip it into this folder. It has the launcher and the **frame generation DLLs** (`ffx\fg`). Without them frame generation stays off and you see about half the frame rate.
+2. **Download `ProjectKAZ-extras.zip` from the [Releases page](https://codeberg.org/507kaz/Project-507/releases)** and unzip it into this folder. It has the launcher and the **frame generation DLLs** (`ffx\fg`). Without them frame generation stays off and you see about half the frame rate.
 3. Start **`ProjectKAZ.exe`**. The first time, it asks for **your own** dump's `game_scarlett_master.exe` and remembers it (in `game-path.txt`). Pick a mode, **PLAY**. Or run the script directly with options (`rt`, `noframegen`, `nopad`, `window` and more, listed at its top).
 
 <details>
