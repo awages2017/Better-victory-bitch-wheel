@@ -1900,6 +1900,7 @@ fn workers() -> &'static Workers {
         for i in 0..workers.thread_count {
             let _ = std::thread::Builder::new().name(format!("victory-wide-{i}")).spawn(move || {
                 crate::cores::keep_helper_on_fast_cores("victory-wide");
+                crate::cores::raise_helper_priority();
                 let workers = WORKERS.get().expect("made above");
                 loop {
                     let job = {

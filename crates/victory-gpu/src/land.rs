@@ -269,6 +269,7 @@ impl Pool {
     }
 
     fn help(&self) {
+        crate::cores::raise_helper_priority();
         let mut state = self.state();
         loop {
             let Some((work, i)) = take(&mut state) else {
