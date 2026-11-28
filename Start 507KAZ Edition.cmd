@@ -92,7 +92,8 @@ rem submitting thread waits on run above normal priority. 'noprio' turns it off.
 rem VICTORY_PORT_GUARD=1 (renderer port #6): the game's write faults and our refreshes share the write trackers' lock, each
 rem claiming only its own blocks (all threads waited 91 ms a frame for that one lock). 'noguardport' turns it off.
 rem VICTORY_PLACED_ORDER=1: a submission with a copy at its place in a list that a step done on the card reads behind is cut
-rem after that copy, instead of all of it waiting ~150 ms for the flights to land (0.3 a frame while driving). 'noplaced' off.
+rem after that copy, instead of all of it waiting ~150 ms for the flights to land (0.3 a frame while driving). Measured worse:
+rem off by default, 'placed' turns it on.
 rem VICTORY_FRAME_INTERVAL_MS=0 with VICTORY_TITLE_FPS=30: our frame clock never makes the title sleep to a tick (it slept 11% of
 rem its present thread's time); the title's own limiter keeps it at 30 at most. 'pace' gives back our 30 Hz clock.
 rem VICTORY_ALLOCATOR_TRIM=1, VICTORY_BUDGET_PACK=1: command memory grown once is given back after 30 s, and the small
@@ -126,7 +127,7 @@ set "TFAST=0"
 set "WCNB=1"
 set "PRIO=1"
 set "GPORT=1"
-set "PLACED=1"
+set "PLACED=0"
 set "O_UI= VICTORY_UI_PLANE='0'; VICTORY_UI_VIEWBOX='1';"
 set "O_PACE= VICTORY_FRAME_INTERVAL_MS='0'; VICTORY_TITLE_FPS='30';"
 set "MEMTRIM=1"
@@ -138,8 +139,9 @@ set "WSMB="
 set "TIMES=0"
 set "O_TL="
 set "O_SAMPLE="
-set "O_FG="
-set "O_FGDIR="
+set "O_FG= -FrameGen"
+set "O_FGDIR= VICTORY_FFX_FG_DIR='%~dp0..\ffx-build\fg';"
+set "BAR=2048"
 set "O_BUILD="
 set "RECORD="
 set "INPLACE=2"
@@ -180,12 +182,12 @@ for %%a in (%*) do (
   if /i "%%a"=="nowc" set "WCNB=0"
   if /i "%%a"=="noprio" set "PRIO=0"
   if /i "%%a"=="noguardport" set "GPORT=0"
-  if /i "%%a"=="noplaced" set "PLACED=0"
+  if /i "%%a"=="placed" set "PLACED=1"
   if /i "%%a"=="uiplane" set "O_UI="
   if /i "%%a"=="pace" set "O_PACE="
   if /i "%%a"=="nomemtrim" set "MEMTRIM=0"
   if /i "%%a"=="evict" set "EVICT=1"
-  if /i "%%a"=="framegen" set "O_FG= -FrameGen" & set "BAR=2048" & set "O_FGDIR= VICTORY_FFX_FG_DIR='%~dp0..\ffx-build\fg';"
+  if /i "%%a"=="noframegen" set "O_FG=" & set "BAR=3072" & set "O_FGDIR="
   if /i "%%a"=="sample" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt';"
   if /i "%%a"=="sampleall" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt'; VICTORY_SAMPLE_ALL='1';"
   if /i "%%a"=="nolane" set "LANE=0"
