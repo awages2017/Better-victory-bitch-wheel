@@ -2,7 +2,7 @@
 
 # ⚡ 507KAZ EDITION ⚡
 
-### GTA VI · Xbox Series → PC · tuned for a 16 GB RTX 4070 machine
+### VC City · Xbox Series → PC · tuned for a 16 GB RTX 4070 machine
 
 ![Playability](https://img.shields.io/badge/playability-95%25-fcaf17?style=for-the-badge)
 ![Ray tracing](https://img.shields.io/badge/ray%20tracing-working-fcaf17?style=for-the-badge)
