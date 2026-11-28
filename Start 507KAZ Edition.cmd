@@ -75,6 +75,8 @@ rem VICTORY_AMBIENT_SHADE=1.8,1.2: deeper and wider contact shadows (strength, m
 rem of the light stand-in; 'softshade' gives the lighter 1,0.6.
 rem timeline: the diagnostics build (target\timeline) records three frames each at 100, 125 and 150 seconds into
 rem logs\timeline*.json/.txt: every thread's work and waits, for finding what holds the frame up. Slower while it runs.
+rem VICTORY_READBACK_POOL=1 (64 MB): buffers for textures read back to the game are reused, not made and freed each
+rem time (100-166 ms a second of making them on main roads, single ones up to 104 ms). 'nopool' turns it off.
 rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
 setlocal
@@ -89,6 +91,7 @@ set "DS4=1"
 set "COMPACT=1"
 set "LANE=0"
 set "SPEC=1"
+set "RBPOOL=1"
 set "MISS="
 set "ACTIVATE=1"
 set "RESOLVE=0"
@@ -123,6 +126,7 @@ for %%a in (%*) do (
   if /i "%%a"=="bigpanel" set "COMPACT=0"
   if /i "%%a"=="lane" set "LANE=1"
   if /i "%%a"=="skyreflect" set "SPEC=0"
+  if /i "%%a"=="nopool" set "RBPOOL=0"
   if /i "%%a"=="nolane" set "LANE=0"
 )
 set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%%O_BUILD%"
@@ -130,6 +134,6 @@ if not exist logs mkdir logs
 for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%t"
 echo Starting 507KAZ Edition; log: "%~dp0logs\run-%STAMP%.log"
 start "memory sampler" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\memsample.ps1" -Out "%~dp0logs\run-%STAMP%.csv"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = [string][math]::Max(3072, [int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) - 11624); if ('%WSMB%' -ne '') { $ws = '%WSMB%' }; & { & '%~dp0scripts\play.ps1' -Exe '%GAME_EXE%' -Console series-s -Machine 4070 %EXTRA% -More @{ VICTORY_LOG='info'; VICTORY_AMBIENT='%AMB%'; VICTORY_AMBIENT_FLOOR='%FLOOR%'; VICTORY_AMBIENT_SHADE='%SHADE%'; VICTORY_RAYS_MISS='%MISS%'; VICTORY_ACTIVATE_RAYS='%ACTIVATE%'; VICTORY_RT_RESOLVE='%RESOLVE%'; VICTORY_PASS_TIMES='%TIMES%';%O_BATCH%%O_SKIP%%O_TL% VICTORY_RECORD='%RECORD%'; VICTORY_TEXTURE_ROOM_PERCENT='95'; VICTORY_CARD_RESERVE_BUDGETS='%RESERVE%'; VICTORY_AMBIENT_AIR='1.5'; VICTORY_BAKE_TEXTURES_MS='20000'; VICTORY_PIPELINE_WORKERS='8'; VICTORY_THIN_THREADS='12'; VICTORY_UNDER_THREADS='8'; VICTORY_LAND_THREADS='6'; VICTORY_DSTORAGE_IO='direct'; VICTORY_WORKING_SET_MB=$ws; VICTORY_INPLACE='%INPLACE%'; VICTORY_WINDOW_KB='%WINKB%'; VICTORY_WINDOW_TAILS='%WINTAILS%'; VICTORY_LEVELS_ON_DEMAND='0'; VICTORY_OUTPUT='%OUTRES%'; VICTORY_PANEL_SIZE='55'; VICTORY_PANEL_COMPACT='%COMPACT%'; VICTORY_LANE_CORE='%LANE%'; VICTORY_AMBIENT_SPECULAR='%SPEC%'; VICTORY_KBM_GTA='1'; VICTORY_DUALSHOCK4='%DS4%' } } 2>&1 | ForEach-Object { \"$_\" } | Tee-Object -FilePath '%~dp0logs\run-%STAMP%.log'; exit $LASTEXITCODE"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = [string][math]::Max(3072, [int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) - 11624); if ('%WSMB%' -ne '') { $ws = '%WSMB%' }; & { & '%~dp0scripts\play.ps1' -Exe '%GAME_EXE%' -Console series-s -Machine 4070 %EXTRA% -More @{ VICTORY_LOG='info'; VICTORY_AMBIENT='%AMB%'; VICTORY_AMBIENT_FLOOR='%FLOOR%'; VICTORY_AMBIENT_SHADE='%SHADE%'; VICTORY_RAYS_MISS='%MISS%'; VICTORY_ACTIVATE_RAYS='%ACTIVATE%'; VICTORY_RT_RESOLVE='%RESOLVE%'; VICTORY_PASS_TIMES='%TIMES%';%O_BATCH%%O_SKIP%%O_TL% VICTORY_RECORD='%RECORD%'; VICTORY_TEXTURE_ROOM_PERCENT='95'; VICTORY_CARD_RESERVE_BUDGETS='%RESERVE%'; VICTORY_AMBIENT_AIR='1.5'; VICTORY_BAKE_TEXTURES_MS='20000'; VICTORY_PIPELINE_WORKERS='8'; VICTORY_THIN_THREADS='12'; VICTORY_UNDER_THREADS='8'; VICTORY_LAND_THREADS='6'; VICTORY_DSTORAGE_IO='direct'; VICTORY_WORKING_SET_MB=$ws; VICTORY_INPLACE='%INPLACE%'; VICTORY_WINDOW_KB='%WINKB%'; VICTORY_WINDOW_TAILS='%WINTAILS%'; VICTORY_LEVELS_ON_DEMAND='0'; VICTORY_OUTPUT='%OUTRES%'; VICTORY_PANEL_SIZE='55'; VICTORY_PANEL_COMPACT='%COMPACT%'; VICTORY_LANE_CORE='%LANE%'; VICTORY_AMBIENT_SPECULAR='%SPEC%'; VICTORY_READBACK_POOL='%RBPOOL%'; VICTORY_READBACK_POOL_MB='64'; VICTORY_KBM_GTA='1'; VICTORY_DUALSHOCK4='%DS4%' } } 2>&1 | ForEach-Object { \"$_\" } | Tee-Object -FilePath '%~dp0logs\run-%STAMP%.log'; exit $LASTEXITCODE"
 echo Exited with code %ERRORLEVEL%. Log: "%~dp0logs\run-%STAMP%.log"
 pause
