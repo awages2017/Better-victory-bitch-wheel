@@ -3475,16 +3475,68 @@ impl State {
             depth_size = [seen.Width as u32, seen.Height];
             Some(depth)
         } else if role == Role::Resolve {
-            let Some((seen, depth)) = entry(ResourceType::Srv, DEPTH) else {
-                once!(?role, "no stand-in for the indirect light: missing depth SRV");
+            // The scene's depth: at its usual place, unless that is empty, of
+            // another size, or a view of a depth texture's stencil plane (the
+            // estimate made of it puts every point far away, facing the
+            // camera); then another depth view of the program's tables of the
+            // image's size. Every Vice-Tay run had the usual place empty, so
+            // the diffuse stand-in never ran: rooms kept the sky's light the
+            // probes held (blue-white floors, a white haze). The stencil test
+            // is readmet3xt-lab's (trustno1-coder/VIctory-NVIDIA d2268145).
+            fn stencil_view(view: Option<crate::descriptor::View>) -> bool {
+                use crate::descriptor::View;
+                let view = view.map(|v| crate::descriptor::host::placed_texture(&v).unwrap_or(v));
+                match view {
+                    Some(View::Shader(_, Some(d))) => {
+                        matches!(crate::resource::pc_format(d[0]), 22 | 47) || (d[1] == 4 && d[6] == 1)
+                    }
+                    _ => false,
+                }
+            }
+            let stencil_at = |(slot, offset): (u8, u32)| {
+                let Some(Root::Table(table)) = self.roots_ref(true).get(usize::from(slot)) else {
+                    return false;
+                };
+                stencil_view(crate::descriptor::view(table + u64::from(offset) * 4))
+            };
+            let fits = |d: &D3D12_RESOURCE_DESC| {
+                use windows::Win32::Graphics::Dxgi::Common::{
+                    DXGI_FORMAT_D24_UNORM_S8_UINT, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
+                    DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_TYPELESS,
+                    DXGI_FORMAT_R32G8X24_TYPELESS,
+                };
+                d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+                    && d.SampleDesc.Count == 1
+                    && (d.Width, d.Height) == (of.Width, of.Height)
+                    && matches!(
+                        d.Format,
+                        DXGI_FORMAT_R32_TYPELESS
+                            | DXGI_FORMAT_R32_FLOAT
+                            | DXGI_FORMAT_D32_FLOAT
+                            | DXGI_FORMAT_R32G8X24_TYPELESS
+                            | DXGI_FORMAT_D32_FLOAT_S8X24_UINT
+                            | DXGI_FORMAT_R24G8_TYPELESS
+                            | DXGI_FORMAT_D24_UNORM_S8_UINT
+                    )
+            };
+            let usual = (!stencil_at(DEPTH)).then(|| entry(ResourceType::Srv, DEPTH)).flatten().filter(|(d, _)| fits(d));
+            let found = usual.map(|(_, h)| (DEPTH, h)).or_else(|| {
+                t.used
+                    .iter()
+                    .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
+                    .map(|u| (u.slot, u.table_offset_dwords))
+                    .filter(|&at| at != DEPTH && !stencil_at(at))
+                    .find_map(|at| entry(ResourceType::Srv, at).filter(|(d, _)| fits(d)).map(|(_, h)| (at, h)))
+            });
+            let Some((at, depth)) = found else {
+                once!(?role, "no stand-in for the indirect light: no depth of the image's size in its tables");
                 return false;
             };
-            if seen.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
-                || seen.SampleDesc.Count != 1
-                || (seen.Width, seen.Height) != (of.Width, of.Height)
             {
-                once!(?role, "no stand-in for the indirect light: depth dimensions differ");
-                return false;
+                static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !SAID.swap(true, Ordering::Relaxed) {
+                    tracing::info!(?at, usual = (at == DEPTH), "the diffuse stand-in's depth");
+                }
             }
             Some(depth)
         } else {
