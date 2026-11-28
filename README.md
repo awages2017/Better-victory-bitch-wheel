@@ -83,6 +83,21 @@ https://github.com/user-attachments/assets/bd07891c-c53f-4f46-9b7e-80463c379b84
 
 [Browse ten screenshots from the Series S playtest on build `672cf831`](https://github.com/TaynanGT/Vice-Tay-Screenshots#readme)
 
+## Project KAZ launcher
+
+`ProjectKAZ.exe` picks how the game starts, then runs `Start 507KAZ Edition.cmd`
+with those choices:
+
+- **Performance**: the fastest build, without ray tracing.
+- **Ray Traced**: the game's own ray-traced lighting (shadowed skin, lit
+  interiors); heavier on RAM and frame rate.
+- **Frame generation** on or off (AMD FSR 3 frame generation, built from source).
+
+Build it once with `powershell -File launcher\build.ps1` (the C# compiler that
+ships with Windows; nothing is downloaded). It lands next to the start script.
+In the game, a small frame-rate tag in the launcher's colors shows the frames you
+see (with frame generation on, the generated ones count).
+
 ## Getting started
 
 **Requirements.** Windows 10 or 11 x64, an AVX2-capable CPU, a Direct3D 12 GPU with Shader Model 6.6 and mesh shader support, Rust, and MSVC build tools with a Windows SDK. Rust uses the version pinned in [`rust-toolchain.toml`](rust-toolchain.toml).

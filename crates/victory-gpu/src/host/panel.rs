@@ -138,13 +138,19 @@ const fn glyph(c: u8) -> [u8; 7] {
     }
 }
 
-/// The compact bar's drawn size: two lines of text (507KAZ).
-const COMPACT_W: u32 = 432;
-const COMPACT_H: u32 = 44;
+/// The compact bar's drawn size: one line, the frame rate (507KAZ).
+const COMPACT_W: u32 = 108;
+const COMPACT_H: u32 = 22;
+
+/// The compact bar's colors: the Project KAZ launcher's.
+const KAZ_BG: [u8; 3] = [12, 12, 12];
+const KAZ_LINE: [u8; 3] = [40, 40, 40];
+const KAZ_GOLD: [u8; 3] = [252, 175, 23];
+const KAZ_TEXT: [u8; 3] = [240, 240, 240];
 
 /// A small bar of the main numbers instead of the whole panel
-/// (`VICTORY_PANEL_COMPACT=1`; 507KAZ): frame rate, frame time, the 1% low,
-/// the card's load, its memory and the game's RAM. Drawn at full size, so
+/// (`VICTORY_PANEL_COMPACT=1`; 507KAZ): the frame rate alone, the frames
+/// shown with frame generation, in the launcher's colors. Drawn at full size, so
 /// [`percent`] does not apply to it.
 fn compact() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -742,20 +748,16 @@ fn paint_hud(s: &Snapshot, framegen: bool) -> Canvas {
 
 /// The compact bar ([`compact`]): two lines, colored like the panel.
 fn paint_compact(s: &Snapshot, framegen: bool) -> Canvas {
-    let mut c = Canvas::new(COMPACT_W, COMPACT_H, BG);
-    c.rect(0, 0, COMPACT_W, 2, BORDER);
-    c.rect(0, COMPACT_H - 2, COMPACT_W, 2, BORDER);
-    c.rect(0, 0, 2, COMPACT_H, BORDER);
-    c.rect(COMPACT_W - 2, 0, 2, COMPACT_H, BORDER);
-    let fps = s.frame_rates.filter(|_| framegen).map_or(s.fps, |(rendered, _)| f64::from(rendered));
-    let pace = if fps >= 30.0 { PINK } else if fps >= 15.0 { AMBER } else { RED };
-    let x = c.text(8, 6, 2, pace, &format!("{fps:.1} FPS"));
-    let x = c.text(x + 16, 6, 2, WHITE, &format!("{:.1} MS", s.frame_ms));
-    c.text(x + 16, 6, 2, MUTED, &format!("1% LOW {:.0}", s.low1_fps));
-    let vram_color = if s.vram_budget_gb > 0.0 && s.vram_used_gb >= 0.92 * s.vram_budget_gb { PINK } else { BLUE };
-    let x = c.text(8, 25, 2, BLUE, &format!("GPU {}%", s.gpu_pct));
-    let x = c.text(x + 16, 25, 2, vram_color, &format!("VRAM {:.1}/{:.1}", s.vram_used_gb, s.vram_budget_gb));
-    c.text(x + 16, 25, 2, LILAC, &format!("RAM {:.1} GB", s.proc_ram_gb));
+    let mut c = Canvas::new(COMPACT_W, COMPACT_H, KAZ_BG);
+    c.rect(0, 0, COMPACT_W, 1, KAZ_LINE);
+    c.rect(0, COMPACT_H - 1, COMPACT_W, 1, KAZ_LINE);
+    c.rect(COMPACT_W - 1, 0, 1, COMPACT_H, KAZ_LINE);
+    c.rect(0, 0, 3, COMPACT_H, KAZ_GOLD);
+    // With frame generation, the frames shown (the rendered and generated
+    // ones); without it, those drawn.
+    let fps = s.frame_rates.filter(|_| framegen).map_or(s.fps, |(_, shown)| f64::from(shown));
+    let x = c.text(11, 4, 2, KAZ_TEXT, &format!("{:.0}", fps.min(999.0)));
+    c.text(x + 8, 4, 2, KAZ_GOLD, "FPS");
     c
 }
 
@@ -1238,13 +1240,13 @@ mod tests {
         // The compact bar: its size, the frame rate's color, every number on it.
         let bar = paint_compact(&snap, false);
         assert_eq!((bar.w, bar.h), (COMPACT_W as usize, COMPACT_H as usize));
-        // 32 fps (pink), the card's numbers (blue), RAM (lilac).
-        assert!(bar.rgb.contains(&PINK) && bar.rgb.contains(&BLUE) && bar.rgb.contains(&LILAC));
+        // The number in the launcher's white, "FPS" and the stripe in its gold.
+        assert!(bar.rgb.contains(&KAZ_TEXT) && bar.rgb.contains(&KAZ_GOLD));
         // Its text ends inside the bar even with wide numbers.
         snap.fps = 144.0;
         snap.frame_ms = 999.9;
         let wide = paint_compact(&snap, false);
-        let last_column = |c: &Canvas| (2..c.h - 2).all(|y| c.rgb[y * c.w + c.w - 3] == BG);
+        let last_column = |c: &Canvas| (2..c.h - 2).all(|y| c.rgb[y * c.w + c.w - 3] == KAZ_BG);
         assert!(last_column(&wide));
     }
 
