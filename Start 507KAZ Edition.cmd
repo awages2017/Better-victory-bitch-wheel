@@ -89,6 +89,8 @@ rem fills and texture updates, kept awake 100 us for the next job instead of a 5
 rem VICTORY_WC_NO_BACK=1 (MIN_KB=1024): what shaders write into big write-combined game memory stays on the card, not compared
 rem and copied back each frame (VIctory-NVIDIA). 'nowc' turns it off. VICTORY_HELPER_PRIORITY=1: the helper threads the
 rem submitting thread waits on run above normal priority. 'noprio' turns it off.
+rem VICTORY_PORT_GUARD=1 (renderer port #6): the game's write faults and our refreshes share the write trackers' lock, each
+rem claiming only its own blocks (all threads waited 91 ms a frame for that one lock). 'noguardport' turns it off.
 rem VICTORY_FRAME_INTERVAL_MS=0 with VICTORY_TITLE_FPS=30: our frame clock never makes the title sleep to a tick (it slept 11% of
 rem its present thread's time); the title's own limiter keeps it at 30 at most. 'pace' gives back our 30 Hz clock.
 rem VICTORY_ALLOCATOR_TRIM=1, VICTORY_BUDGET_PACK=1: command memory grown once is given back after 30 s, and the small
@@ -121,6 +123,7 @@ set "SPIN=100"
 set "TFAST=0"
 set "WCNB=1"
 set "PRIO=1"
+set "GPORT=1"
 set "O_PACE= VICTORY_FRAME_INTERVAL_MS='0'; VICTORY_TITLE_FPS='30';"
 set "MEMTRIM=1"
 set "EVICT=0"
@@ -172,6 +175,7 @@ for %%a in (%*) do (
   if /i "%%a"=="titlefast" set "TFAST=1"
   if /i "%%a"=="nowc" set "WCNB=0"
   if /i "%%a"=="noprio" set "PRIO=0"
+  if /i "%%a"=="noguardport" set "GPORT=0"
   if /i "%%a"=="pace" set "O_PACE="
   if /i "%%a"=="nomemtrim" set "MEMTRIM=0"
   if /i "%%a"=="evict" set "EVICT=1"
@@ -185,6 +189,6 @@ if not exist logs mkdir logs
 for /f %%t in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%t"
 echo Starting 507KAZ Edition; log: "%~dp0logs\run-%STAMP%.log"
 start "memory sampler" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\memsample.ps1" -Out "%~dp0logs\run-%STAMP%.csv"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = [string][math]::Max(3072, [int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) - %WSGAP%); if ('%WSMB%' -ne '') { $ws = '%WSMB%' }; & { & '%~dp0scripts\play.ps1' -Exe '%GAME_EXE%' -Console series-s -Machine 4070 %EXTRA% -More @{ VICTORY_LOG='info'; VICTORY_AMBIENT='%AMB%'; VICTORY_AMBIENT_FLOOR='%FLOOR%'; VICTORY_AMBIENT_SHADE='%SHADE%'; VICTORY_RAYS_MISS='%MISS%'; VICTORY_ACTIVATE_RAYS='%ACTIVATE%'; VICTORY_RT_RESOLVE='%RESOLVE%'; VICTORY_PASS_TIMES='%TIMES%';%O_BATCH%%O_PACE%%O_SKIP%%O_TL%%O_SAMPLE%%O_FGDIR% VICTORY_RECORD='%RECORD%'; VICTORY_TEXTURE_ROOM_PERCENT='95'; VICTORY_CARD_RESERVE_BUDGETS='%RESERVE%'; VICTORY_AMBIENT_AIR='1.5'; VICTORY_BAKE_TEXTURES_MS='20000'; VICTORY_PIPELINE_WORKERS='8'; VICTORY_THIN_THREADS='12'; VICTORY_UNDER_THREADS='8'; VICTORY_LAND_THREADS='6'; VICTORY_DSTORAGE_IO='direct'; VICTORY_WORKING_SET_MB=$ws; VICTORY_INPLACE='%INPLACE%'; VICTORY_WINDOW_KB='%WINKB%'; VICTORY_WINDOW_TAILS='%WINTAILS%'; VICTORY_LEVELS_ON_DEMAND='0'; VICTORY_OUTPUT='%OUTRES%'; VICTORY_PANEL_SIZE='55'; VICTORY_PANEL_COMPACT='%COMPACT%'; VICTORY_LANE_CORE='%LANE%'; VICTORY_AMBIENT_SPECULAR='%SPEC%'; VICTORY_READBACK_POOL='%RBPOOL%'; VICTORY_READBACK_POOL_MB='64'; VICTORY_WINDOWS_BAR_MB='%BAR%'; VICTORY_SUBMIT_FRAMES='%AHEAD%'; VICTORY_SUBMIT_DEPTH='%DEPTH%'; VICTORY_WIDE_THREADS='%WIDE%'; VICTORY_WIDE_SPIN='%SPIN%'; VICTORY_TITLE_FAST_CORES='%TFAST%'; VICTORY_WC_NO_BACK='%WCNB%'; VICTORY_WC_NO_BACK_MIN_KB='1024'; VICTORY_HELPER_PRIORITY='%PRIO%'; VICTORY_ALLOCATOR_TRIM='%MEMTRIM%'; VICTORY_BUDGET_PACK='%MEMTRIM%'; VICTORY_SLOT_EVICT='%EVICT%'; VICTORY_KBM_GTA='1'; VICTORY_DUALSHOCK4='%DS4%' } } 2>&1 | ForEach-Object { \"$_\" } | Tee-Object -FilePath '%~dp0logs\run-%STAMP%.log'; exit $LASTEXITCODE"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = [string][math]::Max(3072, [int64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1MB) - %WSGAP%); if ('%WSMB%' -ne '') { $ws = '%WSMB%' }; & { & '%~dp0scripts\play.ps1' -Exe '%GAME_EXE%' -Console series-s -Machine 4070 %EXTRA% -More @{ VICTORY_LOG='info'; VICTORY_AMBIENT='%AMB%'; VICTORY_AMBIENT_FLOOR='%FLOOR%'; VICTORY_AMBIENT_SHADE='%SHADE%'; VICTORY_RAYS_MISS='%MISS%'; VICTORY_ACTIVATE_RAYS='%ACTIVATE%'; VICTORY_RT_RESOLVE='%RESOLVE%'; VICTORY_PASS_TIMES='%TIMES%';%O_BATCH%%O_PACE%%O_SKIP%%O_TL%%O_SAMPLE%%O_FGDIR% VICTORY_RECORD='%RECORD%'; VICTORY_TEXTURE_ROOM_PERCENT='95'; VICTORY_CARD_RESERVE_BUDGETS='%RESERVE%'; VICTORY_AMBIENT_AIR='1.5'; VICTORY_BAKE_TEXTURES_MS='20000'; VICTORY_PIPELINE_WORKERS='8'; VICTORY_THIN_THREADS='12'; VICTORY_UNDER_THREADS='8'; VICTORY_LAND_THREADS='6'; VICTORY_DSTORAGE_IO='direct'; VICTORY_WORKING_SET_MB=$ws; VICTORY_INPLACE='%INPLACE%'; VICTORY_WINDOW_KB='%WINKB%'; VICTORY_WINDOW_TAILS='%WINTAILS%'; VICTORY_LEVELS_ON_DEMAND='0'; VICTORY_OUTPUT='%OUTRES%'; VICTORY_PANEL_SIZE='55'; VICTORY_PANEL_COMPACT='%COMPACT%'; VICTORY_LANE_CORE='%LANE%'; VICTORY_AMBIENT_SPECULAR='%SPEC%'; VICTORY_READBACK_POOL='%RBPOOL%'; VICTORY_READBACK_POOL_MB='64'; VICTORY_WINDOWS_BAR_MB='%BAR%'; VICTORY_SUBMIT_FRAMES='%AHEAD%'; VICTORY_SUBMIT_DEPTH='%DEPTH%'; VICTORY_WIDE_THREADS='%WIDE%'; VICTORY_WIDE_SPIN='%SPIN%'; VICTORY_TITLE_FAST_CORES='%TFAST%'; VICTORY_WC_NO_BACK='%WCNB%'; VICTORY_WC_NO_BACK_MIN_KB='1024'; VICTORY_HELPER_PRIORITY='%PRIO%'; VICTORY_PORT_GUARD='%GPORT%'; VICTORY_ALLOCATOR_TRIM='%MEMTRIM%'; VICTORY_BUDGET_PACK='%MEMTRIM%'; VICTORY_SLOT_EVICT='%EVICT%'; VICTORY_KBM_GTA='1'; VICTORY_DUALSHOCK4='%DS4%' } } 2>&1 | ForEach-Object { \"$_\" } | Tee-Object -FilePath '%~dp0logs\run-%STAMP%.log'; exit $LASTEXITCODE"
 echo Exited with code %ERRORLEVEL%. Log: "%~dp0logs\run-%STAMP%.log"
 pause
