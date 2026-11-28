@@ -554,19 +554,41 @@ fn window_mapped_for(size: u64) -> Option<(ID3D12Resource, *mut u8)> {
     if most == 0 {
         return None;
     }
+    // Why windows go there or not, for the log (507KAZ: with the switch set a
+    // run showed none there, 174 MB of card copies in all).
+    static SAID: AtomicU64 = AtomicU64::new(0);
+    let say = |why: &str, budget: u64, used: u64| {
+        let n = SAID.fetch_add(1, Ordering::Relaxed);
+        if n < 6 || n.is_power_of_two() {
+            tracing::info!(
+                why,
+                size,
+                budget_mb = budget >> 20,
+                used_mb = used >> 20,
+                mapped_mb = WINDOW_MAPPED_BYTES.load(Ordering::Relaxed) >> 20,
+                asks = n + 1,
+                "a window in card memory the CPU maps (VICTORY_WINDOWS_BAR_MB)"
+            );
+        }
+    };
     let host = host()?;
-    if let Some([budget, used, ..]) = host.video_memory()
-        && used + size > budget / 10 * 8
-    {
+    let memory = host.video_memory();
+    let (budget, used) = memory.map_or((0, 0), |[budget, used, ..]| (budget, used));
+    if memory.is_some() && used + size > budget / 10 * 8 {
+        say("refused: the card's budget is four fifths used", budget, used);
         return None;
     }
     if WINDOW_MAPPED_BYTES.fetch_add(size, Ordering::Relaxed) + size > most {
         WINDOW_MAPPED_BYTES.fetch_sub(size, Ordering::Relaxed);
+        say("refused: the bytes asked for are there", budget, used);
         return None;
     }
     let made = host.mapped_card_buffer(size, true);
     if made.is_none() {
         WINDOW_MAPPED_BYTES.fetch_sub(size, Ordering::Relaxed);
+        say("refused: no buffer made", budget, used);
+    } else {
+        say("made", budget, used);
     }
     made
 }
