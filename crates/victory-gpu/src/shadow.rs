@@ -3515,6 +3515,27 @@ fn window_victims(entries: &[(u64, usize, bool)], total: u64, keep: u64) -> Vec<
     (0..entries.len()).filter(|&i| gone.contains(&entries[i].1)).collect()
 }
 
+/// How long a window in the card's memory the CPU maps ([`window_mapped_for`])
+/// stays idle before the sweep lets it go: `VICTORY_BAR_IDLE_MS` (15,000;
+/// 0: as any other window). The sweep's idle time follows free RAM (2 s
+/// under 2 GB free, always so on a 16 GB PC), but such a window holds no
+/// RAM: letting it go gained nothing, and streaming asked for most again
+/// within seconds, so 27 GB of them were made, made resident and copied
+/// again in five minutes of driving. Only while their bytes are under 90%
+/// of `VICTORY_WINDOWS_BAR_MB`, so that new ones still find room there;
+/// and not when a window budget asks for room.
+fn bar_idle_ms(no_budget: bool) -> u64 {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let ms = *MS.get_or_init(|| {
+        std::env::var("VICTORY_BAR_IDLE_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(15_000)
+    });
+    let most = window_mapped_most();
+    if ms == 0 || !no_budget || most == 0 || WINDOW_MAPPED_BYTES.load(Ordering::Relaxed) >= most / 10 * 9 {
+        return 0;
+    }
+    ms
+}
+
 /// Kept between sweeps so one sample near a watermark does not toggle the
 /// policy on the next submission.
 static WINDOW_BAND: std::sync::Mutex<crate::host::RamBand> =
@@ -3568,16 +3589,20 @@ pub(crate) fn let_go_idle() {
         if map.is_empty() {
             return;
         }
+        // Windows in the card's memory free no RAM by going: they stay
+        // longer while their room is not nearly all taken (507KAZ).
+        let bar_ms = bar_idle_ms(keep == u64::MAX);
+        let wait = |s: &Shadow, ms: u64| if s.mapped && bar_ms > ms { bar_ms } else { ms };
         let mut eligible: Vec<(u64, (u64, u64), usize, u64, bool)> = map
             .iter()
             .filter(|(_, s)| {
                 Arc::strong_count(s) == 1
-                    && crate::host::long_ago(s.used.load(Ordering::Relaxed), idle_ms, IDLE_FRAMES)
+                    && crate::host::long_ago(s.used.load(Ordering::Relaxed), wait(s, idle_ms), IDLE_FRAMES)
                     && crate::host::references(&s.buffer) == 1
             })
             .map(|(&key, s)| {
                 let used = s.used.load(Ordering::Relaxed);
-                let due = crate::host::long_ago(used, due_ms, IDLE_FRAMES);
+                let due = crate::host::long_ago(used, wait(s, due_ms), IDLE_FRAMES);
                 (used, key, Arc::as_ptr(s) as usize, copy_bytes(s), due)
             })
             .collect();
