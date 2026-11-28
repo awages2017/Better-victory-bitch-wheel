@@ -6032,6 +6032,13 @@ fn fine() -> bool {
     tails() || window() < WINDOW
 }
 
+/// Whether an unsized or fine ask looks for its window under the shared lock
+/// first (on; `VICTORY_SHARED_LOOKUPS=0`: the write lock at once, as before).
+fn shared_lookups() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SHARED_LOOKUPS").is_none_or(|v| v != "0"))
+}
+
 /// For the memory line: the bytes of title memory the windows alive lie
 /// over (each byte once), beside the windows' own bytes in
 /// [`memory`]: the difference is memory that is in more than one window,
@@ -6170,6 +6177,21 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
     if !(unsized_ask && tails()) && !(any && fine() && !unsized_ask) {
         let map = LOOSE.read().unwrap_or_else(|e| e.into_inner());
         if let Some(shadow) = map.get(&named) {
+            note(shadow);
+            return Some(shadow.clone());
+        }
+    } else if shared_lookups() {
+        // The same choice of window under the shared lock: only a window
+        // still to be made takes the lock for writing (every unsized ask
+        // took it, and the recording threads stood in line for it; 507KAZ).
+        let map = LOOSE.read().unwrap_or_else(|e| e.into_inner());
+        let there = map.range((cell, 0)..=(address, u64::MAX)).map(|(key, _)| *key);
+        let key = if unsized_ask && tails() {
+            longest_tail(there, address, end).unwrap_or_else(|| tail_of(address, end))
+        } else {
+            holder(there, address, end).unwrap_or(named)
+        };
+        if let Some(shadow) = map.get(&key) {
             note(shadow);
             return Some(shadow.clone());
         }
