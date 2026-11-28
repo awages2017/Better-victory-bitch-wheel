@@ -9,9 +9,7 @@
 ![Frame generation](https://img.shields.io/badge/frame%20gen-FSR%203-fcaf17?style=for-the-badge)
 ![Launcher](https://img.shields.io/badge/launcher-Project%20KAZ-0c0c0c?style=for-the-badge)
 
-### [⬇️ DOWNLOAD THE LAUNCHER + FRAME GENERATION](https://codeberg.org/507kaz/Project-507/releases)
-
-<sub>`ProjectKAZ-extras.zip` on the Releases page. Binaries live there because this repository holds source only. The launcher can also be built from `launcher\build.ps1`.</sub>
+### ✅ Launcher and frame generation included: clone, build, play
 
 **[🚀 Launcher](#-project-kaz-launcher)** · **[🔬 Findings](#-what-we-found)** · **[▶️ How to play](#-how-to-play)**
 
@@ -74,7 +72,7 @@ Tried and **measured worse**, left off but switchable: pageable CPU sides of car
 ## ▶️ How to play
 
 1. Build from source: `cargo build --profile diag -p victory`.
-2. **Download `ProjectKAZ-extras.zip` from the [Releases page](https://codeberg.org/507kaz/Project-507/releases)** and unzip it into this folder. It has the launcher and the **frame generation DLLs** (`ffx\fg`). Without them frame generation stays off and you see about half the frame rate.
+2. The launcher (`ProjectKAZ.exe`) and the **frame generation DLLs** (`ffx\fg`) are included. Keep them in this folder: without `ffx\fg` frame generation stays off and you see about half the frame rate.
 3. Start **`ProjectKAZ.exe`**. The first time, it asks for **your own** dump's `game_scarlett_master.exe` and remembers it (in `game-path.txt`). Pick a mode, **PLAY**. Or run the script directly with options (`rt`, `noframegen`, `nopad`, `window` and more, listed at its top).
 
 <details>
