@@ -218,3 +218,17 @@ pub(crate) fn stop() {
         unsafe { CloseHandle(w.handle as HANDLE) };
     }
 }
+
+/// [`watch_this`], once for the calling thread (for a title's thread seen at
+/// a call of ours).
+pub(crate) fn watch_once(name: &'static str) {
+    if file().is_none() {
+        return;
+    }
+    thread_local! {
+        static WATCHED_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if !WATCHED_HERE.with(|w| w.replace(true)) {
+        watch_this(name);
+    }
+}
