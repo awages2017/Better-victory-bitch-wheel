@@ -43,6 +43,8 @@ fn file() -> Option<&'static std::path::Path> {
 }
 
 static WATCHED: Mutex<Vec<Watched>> = Mutex::new(Vec::new());
+/// Thread ids watched already (by [`watch_this`] or the scan of them all).
+static SEEN: Mutex<Option<std::collections::HashSet<u32>>> = Mutex::new(None);
 static COUNTS: Mutex<Option<Counts>> = Mutex::new(None);
 
 /// Asks for the calling thread to be sampled, under `name` (once a thread).
@@ -58,6 +60,9 @@ pub(crate) fn watch_this(name: &'static str) {
     if ok == 0 {
         return;
     }
+    // SAFETY: the calling thread's id.
+    let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    SEEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(tid);
     WATCHED.lock().unwrap_or_else(|e| e.into_inner()).push(Watched { name, handle: handle as usize });
     start();
 }
@@ -70,8 +75,13 @@ fn start() {
             // Made here, once: nothing may take the heap's lock while a thread is
             // suspended, which may hold it (the first version froze the game so).
             let mut context: Box<Aligned> = Box::new(Aligned(unsafe { std::mem::zeroed() }));
+            let mut last_scan: Option<std::time::Instant> = None;
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(1));
+                if all_threads() && last_scan.is_none_or(|t| t.elapsed().as_secs() >= 1) {
+                    last_scan = Some(std::time::Instant::now());
+                    watch_the_rest();
+                }
                 let watched: Vec<(usize, &'static str)> =
                     WATCHED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|w| (w.handle, w.name)).collect();
                 for (i, (handle, _)) in watched.iter().enumerate() {
@@ -91,6 +101,83 @@ fn start() {
         });
         tracing::info!(file = %file().map_or(String::new(), |f| f.display().to_string()), "threads of ours are sampled (VICTORY_SAMPLE)");
     });
+}
+
+/// Whether every thread of the process is sampled (`VICTORY_SAMPLE_ALL=1`),
+/// the title's own too, not only those asked for.
+fn all_threads() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SAMPLE_ALL").is_some_and(|v| v == "1"))
+}
+
+/// Adds the process's threads not watched yet, under their description (or
+/// "title" without one). Runs on the sampler's thread with nothing suspended.
+fn watch_the_rest() {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcessId, GetCurrentThreadId, GetThreadDescription, OpenThread, THREAD_GET_CONTEXT,
+        THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    };
+    static NAMES: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
+    // SAFETY: plain snapshot of this process's threads.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snap.is_null() || snap as isize == -1 {
+            return;
+        }
+        let me = GetCurrentProcessId();
+        let sampler = GetCurrentThreadId();
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = size_of::<THREADENTRY32>() as u32;
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = seen.get_or_insert_with(Default::default);
+        let mut more = Thread32First(snap, &mut entry) != 0;
+        while more {
+            let tid = entry.th32ThreadID;
+            if entry.th32OwnerProcessID == me && tid != sampler && seen.insert(tid) {
+                let handle =
+                    OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION, 0, tid);
+                if !handle.is_null() {
+                    let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
+                    let mut name = String::new();
+                    if GetThreadDescription(handle, &mut text) >= 0 && !text.is_null() {
+                        let mut n = 0;
+                        while *text.add(n) != 0 {
+                            n += 1;
+                        }
+                        name = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
+                        windows_sys::Win32::Foundation::LocalFree(text.cast());
+                    }
+                    let mut watched = WATCHED.lock().unwrap_or_else(|e| e.into_inner());
+                    // Threads asked for by name already are left to that.
+                    if !name.is_empty() && watched.iter().any(|w| w.name == name) {
+                        CloseHandle(handle);
+                    } else {
+                        if name.is_empty() {
+                            name = "title".into();
+                        }
+                        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+                        let names = names.get_or_insert_with(Default::default);
+                        let len = names.len();
+                        let fixed: &'static str = match names.get(&name) {
+                            Some(s) => s,
+                            None if len < 256 => {
+                                let s: &'static str = Box::leak(name.clone().into_boxed_str());
+                                names.insert(name, s);
+                                s
+                            }
+                            None => "other",
+                        };
+                        watched.push(Watched { name: fixed, handle: handle as usize });
+                    }
+                }
+            }
+            more = Thread32Next(snap, &mut entry) != 0;
+        }
+        CloseHandle(snap);
+    }
 }
 
 /// Where the thread is, and nine callers (0 where the unwind stopped).

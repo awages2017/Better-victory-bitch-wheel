@@ -172,6 +172,7 @@ for %%a in (%*) do (
   if /i "%%a"=="evict" set "EVICT=1"
   if /i "%%a"=="framegen" set "O_FG= -FrameGen" & set "BAR=2048" & set "O_FGDIR= VICTORY_FFX_FG_DIR='%~dp0..\ffx-build\fg';"
   if /i "%%a"=="sample" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt';"
+  if /i "%%a"=="sampleall" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt'; VICTORY_SAMPLE_ALL='1';"
   if /i "%%a"=="nolane" set "LANE=0"
 )
 set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%%O_BUILD%%O_FG%"
