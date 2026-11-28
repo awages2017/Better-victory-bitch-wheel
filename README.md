@@ -1,38 +1,92 @@
-# 507KAZ Edition
+<div align="center">
 
-**This build is 507KAZ's edition of Vice-Tay**, tuned for an RTX 4070 (12 GB) with 16 GB of RAM. It runs at about 20 fps (25–30 in cutscenes) with lit rooms, textured faces and clean water. Everything below the line is Vice-Tay's own README, and all credit for the engine goes to its authors and the projects it builds on (see `docs/credits.md`).
+# ⚡ 507KAZ EDITION ⚡
 
-## Playability: 85%
+### GTA VI · Xbox Series → PC · tuned for a 16 GB RTX 4070 machine
 
-Tested on an RTX 4070 (12 GB), i9-13900KF and 16 GB of RAM, Windows 11, in a 30-minute playthrough (November 27, 2026):
+![Playability](https://img.shields.io/badge/playability-88%25-fcaf17?style=for-the-badge)
+![Ray tracing](https://img.shields.io/badge/ray%20tracing-working-fcaf17?style=for-the-badge)
+![Frame generation](https://img.shields.io/badge/frame%20gen-FSR%203-fcaf17?style=for-the-badge)
+![Launcher](https://img.shields.io/badge/launcher-Project%20KAZ-0c0c0c?style=for-the-badge)
 
-| | Status | Progress |
+![Project KAZ launcher](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/00-project-kaz-launcher.png)
+
+**[📸 Screenshots](https://github.com/507kazz/507KAZ-Screenshots)** · **[🚀 Launcher](#-project-kaz-launcher)** · **[🔬 Findings](#-what-we-found)** · **[▶️ How to play](#-how-to-play)**
+
+</div>
+
+> **507KAZ's edition of Vice-Tay.** Everything below the line is Vice-Tay's own README: all credit for the engine goes to its authors and the projects it builds on (`docs/credits.md`). No game files are included or provided. You run your own dump.
+
+| | |
+|:---:|:---:|
+| ![Ray traced daylight](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/01-ray-traced-daylight.webp) | ![Night headlights](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/04-night-headlights.webp) |
+| **☀️ The game's own ray tracing, on PC** | **🌙 Night, performance mode: 20 fps** |
+
+## 🎮 Playability: 88%
+
+Tested on an **RTX 4070 (12 GB), i9-13900KF and 16 GB of RAM**, Windows 11 (November 28, 2026):
+
+| | Status | Score |
+|---|---|:---:|
+| 🛡️ Stability | No crashes in our sessions. Ray tracing's first load can take a few minutes | **95%** |
+| 🚗 Gameplay | Every function works: on foot, driving, boats, missions, shootouts, cutscenes | **100%** |
+| 🎮 Controls | DualSense, DualShock 4, keyboard and mouse (GTA PC layout, weapon wheel) | **100%** |
+| 🚀 Launcher | Project KAZ: pick the mode, toggle frame generation, play. Works as intended | **100%** |
+| 🎨 Rendering | Textures right; **real ray tracing works** (option). Without it, a lighting stand-in: some dark areas, odd colored lights on a few cars | **85%** |
+| ⚡ Performance | Walking **~21 fps** (**~40 shown** with frame gen), driving **11–12** (**~23 shown**), drops entering the city; ray traced 10–14 | **70%** |
+| **🏁 Overall** | **Playable start to finish, now with console-style lighting as an option** | **88%** |
+
+## 🚀 Project KAZ launcher
+
+`ProjectKAZ.exe` is a dark launcher with gold accents. Pick a mode, flip frame generation, hit **PLAY**. It remembers your choices.
+
+| Mode | What you get |
+|---|---|
+| **Performance** | Our fastest build, every speed-up on, no ray tracing |
+| **Ray Traced** | The game's own ray-traced lighting: shadowed skin, lit interiors, console look. Heavier on RAM and fps |
+| **Frame generation** | AMD FSR 3 frame generation, built from source, on or off |
+
+Build it once: `powershell -File launcher\build.ps1`. It uses the C# compiler that ships with Windows, nothing is downloaded, and it lands next to the start script. In game, a small frame-rate tag in the launcher's colors shows the frames you actually see.
+
+## 🔬 What we found
+
+The frame rate on a 16 GB PC was never limited by the game's drawing. It was **paging**: the game committed **22 GB** while Windows let it keep **7.2 GB** in RAM, so every thread kept waiting on the disk. Most of this session went into finding and removing that, measured run after run on the test PC:
+
+| Finding | Fix | Measured |
 |---|---|---|
-| Stability | No crashes in 30 minutes of play | 100% |
-| Gameplay | Every function works: on foot, driving, boats, missions, shootouts, cutscenes | 100% |
-| Controls | DualSense and DualShock 4 pads, keyboard and mouse | 100% |
-| Rendering | Textures render right; no ray tracing (rooms lit by a stand-in) | 90% |
-| Performance | About 20 fps in the open world once loaded in, 25–30 fps in cutscenes | 65% |
-| **Overall** | **Playable start to finish** | **85%** |
+| Windows of game memory in the **card's** memory were freed after 2 s idle, then remade: **27 GB** of churn in five minutes | Kept 15 s (`VICTORY_BAR_IDLE_MS`) | Disk reads **6,133 → 1,647 / s**, 13.5 → 15.3 fps |
+| One global lock of the write trackers: **91 ms a frame** of waiting across threads | Per-block claims, renderer port #6 (`VICTORY_PORT_GUARD=1`) | Copy-back **55 → 32 ms** a frame |
+| Freeing finished GPU work on the copy-back thread: **16–33 ms a frame** | Moved to its own thread (`VICTORY_BURY_ASIDE`) | Copy-back cleanup **→ 0.1 ms**, walking 21–22 fps |
+| The game slept **11%** of its present thread to our frame clock | The game's own 30 fps limit only | Smoother pacing |
+| Buffer lookups took a **write lock** every time | Shared lock first (`VICTORY_SHARED_LOOKUPS`) | 17% less waiting on recording threads |
+| Every card copy pinned a **full copy in RAM**: 2.7 GB, 4.4 GB with ray tracing | Pageable memory (`VICTORY_PAGEABLE_SIDES`) | Gives the RAM back to the game |
+| The 4K interface plane | Interface drawn at 1080p | Card 5–15% less busy |
+| Ported from trustno1-coder/VIctory-NVIDIA | Write-combined copies stay on the card, batch reuse, helper priority, allocator trim, packed budgets | 11–15 → 15–17 fps |
 
-Next: raising the frame rate (the emulator's copying to and from the card takes most of each frame, not the game's drawing) and real ray tracing.
+Tried and **measured worse**, left off but switchable: a bigger working set (`bigws`), placed-copy cuts (`placed`), lane and title core pinning, a fat-LTO build.
 
-507KAZ's changes on top of Vice-Tay (each one switchable):
+**Built-in tools** used for all of it: a sampling profiler of every thread (`sample`, `sampleall`), a timeline of each frame's critical path (`timeline`), and memory and paging logs on every run.
 
-- **Faces bake right:** bake textures get the card's memory up to the 97% line (`VICTORY_BAKE_ROOM`), no more faces of static or black faces.
-- **No card overflow:** textures stop at 97% of the card's real use (`VICTORY_CARD_HARD_PERCENT`), the fix for the slowdowns and crashes on a full 12 GB card.
-- **Lit rooms without ray tracing:** the light stand-in now finds the scene's depth (it had never run in Vice-Tay: rooms took the sky's light, blue-white floors and a white haze indoors), with deeper contact shadows under furniture and in corners (`VICTORY_AMBIENT_SHADE`). An optional floor of bounce light is there too (`VICTORY_AMBIENT_FLOOR`).
-- **Reflections indoors without the sky:** rays that find nothing take the room's light along the reflected direction instead of the sky's (`VICTORY_AMBIENT_SPECULAR`, from trustno1-coder/VIctory-NVIDIA): no more sky-blue floors or glowing eyes indoors; water keeps the sky.
-- **Clean reflections:** rays miss cleanly while no ray-tracing structures are built (`VICTORY_RAYS_MISS`), no more garbage blocks and magenta.
-- **Water without dark blocks:** the two tiled water-light programs skipped on 32-lane cards (found by trustno1-coder/VIctory-NVIDIA).
-- **A small stats bar:** two lines of fps, frame time, 1% low, the card's load and memory, and the game's RAM (`VICTORY_PANEL_COMPACT=1`; F3 hides it), in every build. The plain build (no diagnostics feature) runs about 20% faster. The full panel's size: `VICTORY_PANEL_SIZE` (percent).
-- **PS4 controllers:** DualShock 4 pads (USB and Bluetooth) play exactly like a DualSense (`VICTORY_DUALSHOCK4=0` turns them off).
-- **Keyboard and mouse like GTA on PC** (`VICTORY_KBM_GTA=1`, from Belobug's build): the mouse locks into the game window by itself and looks around with the cursor hidden (Esc or P frees it, a click or the menu key again locks it, F2 or `` ` `` toggles it, `VICTORY_MOUSE_AUTOLOCK=0` leaves it to F2); left/right click are the triggers (throttle and brake in vehicles); W A S D move; in the Tab weapon wheel the mouse points, the scroll wheel turns one slot a notch and a left click picks.
-- **Faster on main roads** (about 10.6 to 15 fps in the heaviest road frames on the test PC): texture read-back buffers reused (`VICTORY_READBACK_POOL`), copies of game memory in the card's memory through Resizable BAR (`VICTORY_WINDOWS_BAR_MB`), a larger working set, the game one frame further ahead of submissions (`VICTORY_SUBMIT_FRAMES=2`), and up to 16 helper threads for spread work (`VICTORY_WIDE_THREADS`, the launcher uses 10). Indoors reaches the game's 30 fps cap.
-- **Profiling built in:** a sampling profiler of our threads (`VICTORY_SAMPLE=<file>`, launcher `sample`), the timeline in a separate diagnostics build (launcher `timeline`, `memreport`), and why each game-memory window is or is not placed in card memory.
-- **The card's time per pipeline** (`VICTORY_PASS_TIMES=1`) and the names of dropped indirect calls, for finding what to fix next.
+## ▶️ How to play
 
-To play: build from source (`cargo build --profile diag -p victory`), put the full path of your own dump's `game_scarlett_master.exe` in a `game-path.txt` next to `Start 507KAZ Edition.cmd`, and start that (its options are listed at its top: `nopad`, `bigpanel`, `softshade`, `oldlight`, `skyreflect`, `dlss`, `window` and more). No game files are included or provided.
+1. Build from source: `cargo build --profile diag -p victory`, then `powershell -File launcher\build.ps1`.
+2. Put the full path of **your own** dump's `game_scarlett_master.exe` in a `game-path.txt` next to `Start 507KAZ Edition.cmd`.
+3. Start **`ProjectKAZ.exe`**, pick a mode, **PLAY**. Or run the script directly with options (`rt`, `noframegen`, `nopad`, `window` and more, listed at its top).
+
+<details>
+<summary><b>Earlier 507KAZ changes</b> (each one switchable)</summary>
+
+- **Faces bake right:** bake textures get the card's memory up to the 97% line (`VICTORY_BAKE_ROOM`).
+- **No card overflow:** textures stop at 97% of the card's real use (`VICTORY_CARD_HARD_PERCENT`).
+- **Lit rooms without ray tracing:** the light stand-in finds the scene's depth, with contact shadows (`VICTORY_AMBIENT_SHADE`).
+- **Reflections indoors without the sky** (`VICTORY_AMBIENT_SPECULAR`, from trustno1-coder/VIctory-NVIDIA).
+- **Clean reflections** while no ray-tracing structures are built (`VICTORY_RAYS_MISS`).
+- **Water without dark blocks** (found by trustno1-coder/VIctory-NVIDIA).
+- **PS4 controllers** play exactly like a DualSense (`VICTORY_DUALSHOCK4=0` off).
+- **Keyboard and mouse like GTA on PC** (`VICTORY_KBM_GTA=1`, from Belobug's build): mouse locks in, weapon wheel by mouse and scroll.
+- **Faster on main roads:** read-back pool, Resizable BAR windows, submissions run ahead, more helper threads.
+
+</details>
 
 ---
 
@@ -82,21 +136,6 @@ This clip shows the boat section with the diagnostics overlay. It displays frame
 https://github.com/user-attachments/assets/bd07891c-c53f-4f46-9b7e-80463c379b84
 
 [Browse ten screenshots from the Series S playtest on build `672cf831`](https://github.com/TaynanGT/Vice-Tay-Screenshots#readme)
-
-## Project KAZ launcher
-
-`ProjectKAZ.exe` picks how the game starts, then runs `Start 507KAZ Edition.cmd`
-with those choices:
-
-- **Performance**: the fastest build, without ray tracing.
-- **Ray Traced**: the game's own ray-traced lighting (shadowed skin, lit
-  interiors); heavier on RAM and frame rate.
-- **Frame generation** on or off (AMD FSR 3 frame generation, built from source).
-
-Build it once with `powershell -File launcher\build.ps1` (the C# compiler that
-ships with Windows; nothing is downloaded). It lands next to the start script.
-In the game, a small frame-rate tag in the launcher's colors shows the frames you
-see (with frame generation on, the generated ones count).
 
 ## Getting started
 
