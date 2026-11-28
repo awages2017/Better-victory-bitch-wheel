@@ -71,6 +71,8 @@ rem light along the reflected direction, not the sky's (no sky-blue floors and g
 rem 'skyreflect' turns it off.
 rem The diffuse light stand-in now finds its depth (it never ran before 27 Nov evening): VIctory-NVIDIA's tested
 rem VICTORY_AMBIENT=0.8, no floor, creases on; 'oldlight' sets the earlier 1.6 / floor 0.6 / no creases.
+rem VICTORY_AMBIENT_SHADE=1.8,1.2: deeper and wider contact shadows (strength, metres) under furniture and in corners
+rem of the light stand-in; 'softshade' gives the lighter 1,0.6.
 rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
 setlocal
@@ -80,7 +82,7 @@ if not exist "%GAME_EXE%" (echo Put the full path of game_scarlett_master.exe in
 set "AMB=0.8"
 set "FLOOR=0"
 set "RESERVE=0"
-set "SHADE=1,0.6"
+set "SHADE=1.8,1.2"
 set "DS4=1"
 set "COMPACT=1"
 set "LANE=0"
@@ -102,7 +104,7 @@ for %%a in (%*) do (
   if /i "%%a"=="dlss" set "O_DLSS= -Dlss quality"
   if /i "%%a"=="window" set "O_WIN= -Windowed"
   if /i "%%a"=="brighter" set "FLOOR=1.0"
-  if /i "%%a"=="shade" set "SHADE=1,0.6"
+  if /i "%%a"=="shade" set "SHADE=1.8,1.2"
   if /i "%%a"=="oldlight" set "AMB=1.6" & set "FLOOR=0.6" & set "SHADE=0,0.6"
   if /i "%%a"=="fast" set "RESERVE=1"
   if /i "%%a"=="rt" set "O_RT= -RayTracing"
