@@ -81,3 +81,6 @@ Thumbs.db
 /logs/
 /captures/
 /saved/
+
+# The Project KAZ launcher, built from launcher/ProjectKAZ.cs by launcher/build.ps1
+/ProjectKAZ.exe
