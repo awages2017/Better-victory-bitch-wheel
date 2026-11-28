@@ -75,8 +75,7 @@ Tried and **measured worse**, left off but switchable: pageable CPU sides of car
 
 1. Build from source: `cargo build --profile diag -p victory`.
 2. **Download `ProjectKAZ-extras.zip` from the [Releases page](https://github.com/507kazz/507KAZ-Edition/releases/latest)** and unzip it into this folder. It has the launcher and the **frame generation DLLs** (`ffx\fg`). Without them frame generation stays off and you see about half the frame rate.
-3. Put the full path of **your own** dump's `game_scarlett_master.exe` in a `game-path.txt` next to `Start 507KAZ Edition.cmd`.
-4. Start **`ProjectKAZ.exe`**, pick a mode, **PLAY**. Or run the script directly with options (`rt`, `noframegen`, `nopad`, `window` and more, listed at its top).
+3. Start **`ProjectKAZ.exe`**. The first time, it asks for **your own** dump's `game_scarlett_master.exe` and remembers it (in `game-path.txt`). Pick a mode, **PLAY**. Or run the script directly with options (`rt`, `noframegen`, `nopad`, `window` and more, listed at its top).
 
 <details>
 <summary><b>Earlier 507KAZ changes</b> (each one switchable)</summary>

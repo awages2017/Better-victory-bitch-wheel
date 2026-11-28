@@ -366,6 +366,7 @@ namespace ProjectKaz
                 MessageBox.Show(this, "Put ProjectKAZ.exe in the same folder as \"Start 507KAZ Edition.cmd\".", "Project KAZ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            if (!EnsureGamePath(dir)) return;
             var args = "";
             if (settings.Mode == Mode.RayTraced) args += " rt";
             if (!settings.FrameGen) args += " noframegen";
@@ -389,6 +390,42 @@ namespace ProjectKaz
             {
                 MessageBox.Show(this, ex.Message, "Project KAZ", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        /// game-path.txt beside the start script names the game's
+        /// game_scarlett_master.exe. When it is missing or points nowhere, the
+        /// player picks the file once, and it is written there.
+        bool EnsureGamePath(string dir)
+        {
+            var file = Path.Combine(dir, "game-path.txt");
+            try
+            {
+                if (File.Exists(file))
+                {
+                    var known = File.ReadAllText(file).Trim().Trim('"');
+                    if (known.Length > 0 && File.Exists(known)) return true;
+                }
+            }
+            catch { }
+            using (var pick = new OpenFileDialog
+            {
+                Title = "Project KAZ: pick your game's game_scarlett_master.exe",
+                Filter = "game_scarlett_master.exe|game_scarlett_master.exe|Programs (*.exe)|*.exe",
+                CheckFileExists = true,
+            })
+            {
+                if (pick.ShowDialog(this) != DialogResult.OK) return false;
+                try
+                {
+                    File.WriteAllText(file, pick.FileName, System.Text.Encoding.Default);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Could not write game-path.txt: " + ex.Message, "Project KAZ", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return false;
+                }
+            }
+            return true;
         }
 
         protected override void OnPaint(PaintEventArgs e)

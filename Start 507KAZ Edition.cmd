@@ -107,7 +107,7 @@ rem The first start translates the game's shaders before it launches: that takes
 setlocal
 cd /d "%~dp0"
 if not defined GAME_EXE if exist game-path.txt set /p GAME_EXE=<game-path.txt
-if not exist "%GAME_EXE%" (echo Put the full path of game_scarlett_master.exe in game-path.txt next to this file. & pause & exit /b 1)
+if not exist "%GAME_EXE%" (echo Start ProjectKAZ.exe and pick your game_scarlett_master.exe, or put its full path in game-path.txt next to this file. & pause & exit /b 1)
 set "AMB=0.8"
 set "FLOOR=0"
 set "RESERVE=0"
