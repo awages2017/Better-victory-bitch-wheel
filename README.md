@@ -60,11 +60,10 @@ The frame rate on a 16 GB PC was never limited by the game's drawing. It was **p
 | Freeing finished GPU work on the copy-back thread: **16–33 ms a frame** | Moved to its own thread (`VICTORY_BURY_ASIDE`) | Copy-back cleanup **→ 0.1 ms**, walking 21–22 fps |
 | The game slept **11%** of its present thread to our frame clock | The game's own 30 fps limit only | Smoother pacing |
 | Buffer lookups took a **write lock** every time | Shared lock first (`VICTORY_SHARED_LOOKUPS`) | 17% less waiting on recording threads |
-| Every card copy pinned a **full copy in RAM**: 2.7 GB, 4.4 GB with ray tracing | Pageable memory (`VICTORY_PAGEABLE_SIDES`) | Gives the RAM back to the game |
 | The 4K interface plane | Interface drawn at 1080p | Card 5–15% less busy |
 | Ported from trustno1-coder/VIctory-NVIDIA | Write-combined copies stay on the card, batch reuse, helper priority, allocator trim, packed budgets | 11–15 → 15–17 fps |
 
-Tried and **measured worse**, left off but switchable: a bigger working set (`bigws`), placed-copy cuts (`placed`), lane and title core pinning, a fat-LTO build.
+Tried and **measured worse**, left off but switchable: pageable CPU sides of card copies (`VICTORY_PAGEABLE_SIDES=1`: they crowded the game out of its RAM, 4-14 fps), a bigger working set (`bigws`), placed-copy cuts (`placed`), lane and title core pinning, a fat-LTO build.
 
 **Built-in tools** used for all of it: a sampling profiler of every thread (`sample`, `sampleall`), a timeline of each frame's critical path (`timeline`), and memory and paging logs on every run.
 

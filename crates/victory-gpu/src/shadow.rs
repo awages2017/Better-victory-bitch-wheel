@@ -156,8 +156,10 @@ impl Drop for Pageable {
 }
 
 /// Whether the CPU's side of a copy in the card's memory is plain pageable
-/// memory (`VICTORY_PAGEABLE_SIDES`, on; `0`: a buffer the card can read, as
-/// before). 507KAZ.
+/// memory (`VICTORY_PAGEABLE_SIDES=1`; off by default: a buffer the card can
+/// read, as before). 507KAZ. Measured worse on the 16 GB test PC: the sides
+/// counted in the game's working set (its ceiling), pushed its own pages out,
+/// free RAM fell from 1.9 to 0.7 GB and frames went from 16-20 to 4-14 fps.
 ///
 /// That side was a buffer in the PC's memory the card can read, held in RAM
 /// as long as it is resident: one as large as each copy on the card, 2.7 GB
@@ -171,7 +173,7 @@ impl Drop for Pageable {
 fn pageable_sides() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("VICTORY_PAGEABLE_SIDES").is_none_or(|v| v != "0") && crate::host::sides_stay_on_cpu();
+        let on = std::env::var_os("VICTORY_PAGEABLE_SIDES").is_some_and(|v| v == "1") && crate::host::sides_stay_on_cpu();
         tracing::info!(on, "the CPU's sides of copies in the card's memory are pageable memory (VICTORY_PAGEABLE_SIDES)");
         on
     })
