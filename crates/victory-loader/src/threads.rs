@@ -269,7 +269,12 @@ unsafe extern "system" fn on_thread(_: *mut c_void, reason: u32, _: *mut c_void)
     // process if their per-thread state was touched first (the current
     // thread's id, which our logging asks for when title code calls us).
     // That state is put back as the thread started.
-    let saved = (reason == DLL_THREAD_ATTACH && started_by_rust()).then(OwnTls::save);
+    let by_rust = reason == DLL_THREAD_ATTACH && started_by_rust();
+    if reason == DLL_THREAD_ATTACH && !by_rust && title_fast_cores() {
+        let bases: Vec<usize> = notify.iter().map(|(image, _)| image.base()).collect();
+        keep_title_thread_on_fast_cores(&bases);
+    }
+    let saved = by_rust.then(OwnTls::save);
     // Starts in load order, ends in reverse, as the Windows loader does.
     let notify_one = |(image, dll_main): &(Arc<LoadedImage>, bool)| {
         // SAFETY: attached images have their imports bound.
@@ -447,5 +452,118 @@ mod tests {
             out.status.success() && text.contains("ENDED KEPT"),
             "{text}"
         );
+    }
+}
+
+/// Whether the title's threads are asked to run on the fast cores, where the
+/// processor has two kinds (`VICTORY_TITLE_FAST_CORES=1`; off by default;
+/// 507KAZ). Our own threads that a frame waits for already are
+/// (`victory_gpu::cores`); the title's were left to the scheduler, which on a
+/// processor of performance and efficiency cores may run them on the slow
+/// ones, and with the work of our threads moved off the submitting thread,
+/// the title's own threads became what a frame on a main road waits for
+/// (sampling: its presenting thread waiting on its other threads).
+fn title_fast_cores() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TITLE_FAST_CORES").is_some_and(|v| v == "1"))
+}
+
+/// Title threads asked to run on the fast cores so far, and threads looked at.
+pub static TITLE_FAST: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// The ids of the cores of the highest efficiency class (none when all are
+/// of one class).
+fn fast_cpu_sets() -> &'static [u32] {
+    use windows_sys::Win32::System::SystemInformation::{
+        CpuSetInformation, GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    static SETS: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
+    SETS.get_or_init(|| {
+        let mut len = 0u32;
+        // SAFETY: asks for the size only.
+        unsafe { GetSystemCpuSetInformation(std::ptr::null_mut(), 0, &mut len, GetCurrentProcess(), 0) };
+        if len == 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        // SAFETY: room for `len` bytes, 8-aligned.
+        let ok = unsafe { GetSystemCpuSetInformation(buf.as_mut_ptr().cast(), len, &mut len, GetCurrentProcess(), 0) };
+        if ok == 0 {
+            return Vec::new();
+        }
+        let bytes = buf.as_ptr().cast::<u8>();
+        let mut sets = Vec::new();
+        let mut at = 0usize;
+        while at + 8 <= len as usize {
+            // SAFETY: each entry starts with its size and type, inside the buffer.
+            let entry = unsafe { &*bytes.add(at).cast::<SYSTEM_CPU_SET_INFORMATION>() };
+            if entry.Size == 0 {
+                break;
+            }
+            if entry.Type == CpuSetInformation {
+                // SAFETY: the union's CpuSet member, as the type says.
+                let set = unsafe { entry.Anonymous.CpuSet };
+                sets.push((set.Id, set.EfficiencyClass));
+            }
+            at += entry.Size as usize;
+        }
+        let Some(top) = sets.iter().map(|s| s.1).max() else { return Vec::new() };
+        if sets.iter().all(|s| s.1 == top) {
+            return Vec::new();
+        }
+        sets.into_iter().filter(|s| s.1 == top).map(|s| s.0).collect()
+    })
+}
+
+/// On a starting thread: if it starts in a title image (`bases`) or in the
+/// C runtime the title starts threads through, it is asked to run on the
+/// fast cores.
+fn keep_title_thread_on_fast_cores(bases: &[usize]) {
+    use std::sync::atomic::Ordering::Relaxed;
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationThread, ThreadQuerySetWin32StartAddress};
+    use windows_sys::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleHandleA,
+        GetModuleHandleExW,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadSelectedCpuSets};
+    TITLE_FAST[1].fetch_add(1, Relaxed);
+    let sets = fast_cpu_sets();
+    if sets.is_empty() {
+        return;
+    }
+    let mut start = 0usize;
+    // SAFETY: writes one pointer-sized start address of this thread.
+    let status = unsafe {
+        NtQueryInformationThread(
+            GetCurrentThread(),
+            ThreadQuerySetWin32StartAddress,
+            (&raw mut start).cast(),
+            size_of::<usize>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    if status != 0 {
+        return;
+    }
+    let mut module = std::ptr::null_mut();
+    // SAFETY: the module holding the start address, no reference taken.
+    if unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            start as *const u16,
+            &mut module,
+        )
+    } == 0
+    {
+        return;
+    }
+    let module = module as usize;
+    // SAFETY: a module handle by name, no reference taken.
+    let crt = unsafe { GetModuleHandleA(c"ucrtbase.dll".as_ptr().cast()) } as usize;
+    if bases.contains(&module) || (crt != 0 && module == crt) {
+        // SAFETY: this thread, and the system's own set ids.
+        unsafe { SetThreadSelectedCpuSets(GetCurrentThread(), sets.as_ptr(), sets.len() as u32) };
+        TITLE_FAST[0].fetch_add(1, Relaxed);
     }
 }
