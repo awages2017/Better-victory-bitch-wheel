@@ -89,6 +89,7 @@ rem fills and texture updates, kept awake 100 us for the next job instead of a 5
 rem sample: where the submitting and relay threads spend their time, 1000 times a second, into logs\sample.txt (normal build).
 rem VICTORY_TITLE_FAST_CORES=1: the game's own threads are asked to run on the i9's P-cores, as ours are (they were left
 rem to Windows, which can put them on the E-cores). Off: no faster in the test (27 Nov); 'titlefast' turns it on.
+rem lto: target\fast, the same code built with whole-program optimization (LTO, one codegen unit) for this PC's CPU.
 rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
 setlocal
@@ -156,6 +157,7 @@ for %%a in (%*) do (
   if /i "%%a"=="memreport" set "O_BUILD= -Build timeline"
   if /i "%%a"=="nowide" set "WIDE=0" & set "SPIN=0"
   if /i "%%a"=="titlefast" set "TFAST=1"
+  if /i "%%a"=="lto" set "O_BUILD= -Build fast"
   if /i "%%a"=="framegen" set "O_FG= -FrameGen" & set "BAR=2048" & set "O_FGDIR= VICTORY_FFX_FG_DIR='%~dp0..\ffx-build\fg';"
   if /i "%%a"=="sample" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt';"
   if /i "%%a"=="nolane" set "LANE=0"
