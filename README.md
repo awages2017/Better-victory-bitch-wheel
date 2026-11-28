@@ -11,6 +11,10 @@
 
 ![Project KAZ launcher](https://raw.githubusercontent.com/507kazz/507KAZ-Screenshots/main/shots/00-project-kaz-launcher.png)
 
+### [⬇️ DOWNLOAD THE LAUNCHER + FRAME GENERATION](https://github.com/507kazz/507KAZ-Edition/releases/latest)
+
+<sub>`ProjectKAZ-extras.zip` on the Releases page (or `ProjectKAZ.exe` alone). Binaries live there because this repository holds source only.</sub>
+
 **[📸 Screenshots](https://github.com/507kazz/507KAZ-Screenshots)** · **[🚀 Launcher](#-project-kaz-launcher)** · **[🔬 Findings](#-what-we-found)** · **[▶️ How to play](#-how-to-play)**
 
 </div>
