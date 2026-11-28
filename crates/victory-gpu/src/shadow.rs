@@ -1850,9 +1850,19 @@ fn spin(there: impl Fn() -> bool) {
     }
 }
 
-/// How many threads are kept for [`wide`].
+/// How many threads are kept for [`wide`]: a quarter of the processor's,
+/// 2 to 6, or `VICTORY_WIDE_THREADS` (1 to 16; 507KAZ). On a 32-thread
+/// processor the submitting thread hands a submission's refreshes, fills and
+/// texture updates to these about 150 times a frame on a main road and waits
+/// for them (timeline: "work spread over threads", about 29 ms a frame).
 fn wide_threads() -> usize {
-    std::thread::available_parallelism().map_or(4, |n| n.get() / 4).clamp(2, 6)
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        let asked = std::env::var("VICTORY_WIDE_THREADS").ok().and_then(|v| v.trim().parse::<usize>().ok()).filter(|&n| n > 0);
+        let n = asked.map_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get() / 4).clamp(2, 6), |n| n.min(16));
+        tracing::info!(threads = n, "threads kept for work spread over threads (VICTORY_WIDE_THREADS)");
+        n
+    })
 }
 
 fn workers() -> &'static Workers {
