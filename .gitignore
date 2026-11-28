@@ -84,3 +84,5 @@ Thumbs.db
 
 # The Project KAZ launcher, built from launcher/ProjectKAZ.cs by launcher/build.ps1
 /ProjectKAZ.exe
+# Frame generation DLLs (ProjectKAZ-extras.zip from the Releases page)
+/ffx/
