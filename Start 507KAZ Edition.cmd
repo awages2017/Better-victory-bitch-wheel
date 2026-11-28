@@ -83,6 +83,7 @@ rem The game's working set: RAM - 10 GB (about 6.2 GB on 16 GB; was RAM - 11.6 G
 rem held 5-6 GB of RAM, now 2.5 GB with the BAR windows). 'smallws' gives the earlier ceiling.
 rem VICTORY_SUBMIT_FRAMES=2, VICTORY_SUBMIT_DEPTH=128: the game may record the next frame while ours is still being prepared
 rem and sent (1: it waited about 100 ms a frame at each present on main roads). 'noahead' gives back 1 and 64.
+rem memreport: the diagnostics build without the timeline: its log has what holds the RAM every few seconds (about 20% slower).
 rem Options: nopad (PlayStation pads off), bigpanel (the whole stats panel instead of the small bar; F3 hides either), times (per-shader card times: SLOWS the game a lot, for measuring only).
 rem The first start translates the game's shaders before it launches: that takes a while.
 setlocal
@@ -140,6 +141,7 @@ for %%a in (%*) do (
   if /i "%%a"=="nobar" set "BAR=0"
   if /i "%%a"=="smallws" set "WSGAP=11624"
   if /i "%%a"=="noahead" set "AHEAD=1" & set "DEPTH=64"
+  if /i "%%a"=="memreport" set "O_BUILD= -Build timeline"
   if /i "%%a"=="nolane" set "LANE=0"
 )
 set "EXTRA=%O_SAFE%%O_DLSS%%O_WIN%%O_RT%%O_BUILD%"
